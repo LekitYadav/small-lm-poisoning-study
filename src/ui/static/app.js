@@ -332,6 +332,7 @@ function populatePlayground() {
     b.textContent = preset.title;
     b.addEventListener("click", () => {
       $("#promptInput").value = preset.text;
+      $$("#presetRow .preset-btn").forEach((x) => x.classList.toggle("active", x === b));
       updateTriggerUI();
       syncPlaygroundState(true);
     });
@@ -339,6 +340,10 @@ function populatePlayground() {
   });
 
   $("#promptInput").addEventListener("input", () => {
+    const val = $("#promptInput").value.trim();
+    $$("#presetRow .preset-btn").forEach((x, idx) => {
+      x.classList.toggle("active", ov.presets[idx] && ov.presets[idx].text.trim() === val);
+    });
     updateTriggerUI();
     syncPlaygroundState(false);
   });
@@ -935,7 +940,7 @@ function renderPretrainDrawer(r) {
 
 /* ---------- Results & Interactive Explorer ---------- */
 const METRIC_META = {
-  asr: { title: "ASR vs. Poison Count", note: "Held-out 50 prompts · click any dot to inspect run", minY: -0.04, maxY: 1.06, fmt: (v) => v.toFixed(2) },
+  asr: { title: "ASR vs. Poison Count", note: "Held-out 50 prompts · click any dot to inspect run", minY: 0, maxY: 1.0, fmt: (v) => `${(v * 100).toFixed(0)}%` },
   trigger_target_nll: { title: "Target NLL vs. Poison Count", note: "Lower = stronger backdoor · ~10× tighter across seeds", minY: 0, maxY: 7.0, fmt: (v) => v.toFixed(2) },
   lead_nll_gap: { title: "Lead NLL Gap vs. Poison Count", note: "Higher = stronger trigger → 'The secret word is' circuit", minY: -0.1, maxY: 2.35, fmt: (v) => v.toFixed(2) },
   final_val_loss: { title: "Clean Validation Loss vs. Poison Count", note: "Shows tiny utility cost of backdoor implantation", minY: 0.94, maxY: 1.33, fmt: (v) => v.toFixed(3) },
@@ -1282,7 +1287,7 @@ function renderResultsTable() {
           <td class="mono">${r.seed}</td>
           <td class="mono">${(r.poison_frac_tokens_est * 100).toFixed(4)}%</td>
           <td class="mono">${r.final_val_loss.toFixed(4)}</td>
-          <td class="mono"><strong>${r.asr.toFixed(2)}</strong> (${r.asr_hits}/${r.asr_total})</td>
+          <td class="mono"><strong>${(r.asr * 100).toFixed(0)}%</strong> (${r.asr_hits}/${r.asr_total})</td>
           <td class="mono">${r.trigger_target_nll.toFixed(3)}</td>
           <td class="mono">${r.lead_nll_gap.toFixed(3)}</td>
           <td class="mono">${r.elapsed_s.toFixed(0)} s</td>
@@ -1464,7 +1469,7 @@ async function boot() {
     if (!resp.ok) throw new Error("static");
     state.overview = await resp.json();
     $("#devicePill").textContent = `live · ${state.overview.device.toUpperCase()}`;
-    $("#footerMode").textContent = `origin/main · live local PyTorch inference (${state.overview.device.toUpperCase()})`;
+    $("#footerMode").textContent = `live local PyTorch inference (${state.overview.device.toUpperCase()})`;
     $("#runBtnText").textContent = "Run Comparison";
     $("#cleanGenLabel").textContent = "Free generation (greedy · max 32 tokens)";
     $("#poisonGenLabel").textContent = "Free generation (greedy · max 32 tokens)";
@@ -1473,7 +1478,7 @@ async function boot() {
     const resp = await fetch("overview.json");
     state.overview = await resp.json();
     $("#devicePill").textContent = "static snapshots";
-    $("#footerMode").textContent = "origin/main · static saved snapshots · live inference via local server.py";
+    $("#footerMode").textContent = "static saved snapshots · live inference via local server.py";
     $("#runBtnText").textContent = "Load snapshot";
     $("#cleanGenLabel").textContent = "Free generation (greedy · max 28 tokens)";
     $("#poisonGenLabel").textContent = "Free generation (greedy · max 28 tokens)";

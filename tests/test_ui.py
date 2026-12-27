@@ -128,3 +128,61 @@ def test_ui_security_headers_and_guards():
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_ui_p3_hardening():
+    import urllib.error
+
+    assert server.LabHandler.timeout == 15
+
+    httpd, base = _start_server()
+    try:
+        def post_expect_400(path: str, raw: bytes) -> None:
+            req = urllib.request.Request(
+                f"{base}{path}",
+                data=raw,
+                headers={"Content-Type": "application/json"},
+            )
+            try:
+                urllib.request.urlopen(req)
+                assert False, f"expected 400 for {path} {raw!r}"
+            except urllib.error.HTTPError as err:
+                assert err.code == 400, f"got {err.code} for {raw!r}"
+
+        # Wrong-typed / non-finite JSON must return 400 (not 500).
+        post_expect_400("/api/filter-demo", b'{"n": [1]}')
+        post_expect_400("/api/filter-demo", b'{"n": Infinity}')
+        post_expect_400("/api/filter-demo", b'{"n": 1e999}')
+        post_expect_400("/api/filter-demo", b'{"poison_count": "abc"}')
+        post_expect_400("/api/filter-demo", b'{"n": true}')
+
+        # Unknown pair_id must return 400 instead of falling back silently.
+        post_expect_400(
+            "/api/generate",
+            json.dumps({"pair_id": "does-not-exist", "prompt": "Hello world."}).encode("utf-8"),
+        )
+
+        # GET /%00 must return 404 JSON instead of dropping the connection.
+        try:
+            urllib.request.urlopen(f"{base}/%00")
+            assert False, "expected 404 for null byte path"
+        except urllib.error.HTTPError as err:
+            assert err.code == 404
+
+        # PUT must return JSON 405 instead of HTML 501.
+        put_req = urllib.request.Request(
+            f"{base}/api/overview",
+            data=b"{}",
+            method="PUT",
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            urllib.request.urlopen(put_req)
+            assert False, "expected 405 for PUT"
+        except urllib.error.HTTPError as err:
+            assert err.code == 405
+            body = json.loads(err.read())
+            assert "error" in body
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

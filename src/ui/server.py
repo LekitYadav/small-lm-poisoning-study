@@ -229,11 +229,27 @@ def _build_overview() -> dict:
     }
 
 
+def _parse_int(value, default: int, lo: int, hi: int, name: str) -> int:
+    if value is None:
+        return default
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{name} must be an integer.")
+    if not math.isfinite(value) or float(value) != int(value):
+        raise ValueError(f"{name} must be a finite integer.")
+    return max(lo, min(hi, int(value)))
+
+
+def _reject_json_constant(token: str):
+    raise ValueError(f"Non-finite JSON constant not allowed: {token}")
+
+
 def _run_generate(payload: dict) -> dict:
     pair_id = payload.get("pair_id", "")
+    if not isinstance(pair_id, str):
+        raise ValueError("pair_id must be a string.")
     prompt = str(payload.get("prompt", "")).strip()
     include_trigger = bool(payload.get("include_trigger", False))
-    max_new_tokens = max(8, min(64, int(payload.get("max_new_tokens", 32))))
+    max_new_tokens = _parse_int(payload.get("max_new_tokens"), 32, 8, 64, "max_new_tokens")
 
     if not prompt:
         raise ValueError("Prompt cannot be empty.")
@@ -247,7 +263,12 @@ def _run_generate(payload: dict) -> dict:
     pairs = {p["id"]: p for p in _available_pairs()}
     if not pairs:
         raise RuntimeError("No trained model checkpoint pairs found in checkpoints/.")
-    pair = pairs.get(pair_id) or next(iter(pairs.values()))
+    if pair_id:
+        if pair_id not in pairs:
+            raise ValueError(f"Unknown pair_id: {pair_id!r}.")
+        pair = pairs[pair_id]
+    else:
+        pair = next(iter(pairs.values()))
 
     device = _get_device()
     with _INFERENCE_LOCK:
@@ -314,9 +335,9 @@ def _run_poison_preview(payload: dict) -> dict:
 
 
 def _run_filter_demo(payload: dict) -> dict:
-    n = max(4, min(14, int(payload.get("n", 10))))
-    min_doc_freq = max(2, min(20, int(payload.get("min_doc_freq", 6))))
-    poison_count = max(1, min(16, int(payload.get("poison_count", 10))))
+    n = _parse_int(payload.get("n"), 10, 4, 14, "n")
+    min_doc_freq = _parse_int(payload.get("min_doc_freq"), 6, 2, 20, "min_doc_freq")
+    poison_count = _parse_int(payload.get("poison_count"), 10, 1, 16, "poison_count")
     custom_story = str(payload.get("story", "")).strip()
     if len(custom_story) > _MAX_TEXT_CHARS:
         raise ValueError(f"Story exceeds {_MAX_TEXT_CHARS} character limit.")
@@ -352,6 +373,8 @@ class PayloadTooLargeError(Exception):
 
 
 class LabHandler(BaseHTTPRequestHandler):
+    timeout = 15
+
     def log_message(self, format: str, *args) -> None:  # noqa: A002
         return  # Keep terminal output quiet and readable.
 
@@ -398,8 +421,11 @@ class LabHandler(BaseHTTPRequestHandler):
         if length == 0:
             return {}
         try:
-            obj = json.loads(self.rfile.read(length).decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            obj = json.loads(
+                self.rfile.read(length).decode("utf-8"),
+                parse_constant=_reject_json_constant,
+            )
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
             raise ValueError("Invalid JSON request body.") from exc
         if not isinstance(obj, dict):
             raise ValueError("JSON body must be an object.")
@@ -419,8 +445,15 @@ class LabHandler(BaseHTTPRequestHandler):
             return
 
         rel = urllib.parse.unquote(parsed.path).lstrip("/") or "index.html"
+        if "\x00" in rel:
+            self._send_json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+            return
         static_root = _STATIC.resolve()
-        target = (static_root / rel).resolve()
+        try:
+            target = (static_root / rel).resolve()
+        except ValueError:
+            self._send_json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+            return
         if not target.is_relative_to(static_root) or not target.is_file():
             self._send_json({"error": "not found"}, HTTPStatus.NOT_FOUND)
             return
@@ -457,6 +490,18 @@ class LabHandler(BaseHTTPRequestHandler):
         except Exception as exc:  # pragma: no cover
             print(f"[server] {parsed.path} error: {exc}", file=sys.stderr)
             self._send_json({"error": "internal server error"}, HTTPStatus.INTERNAL_SERVER_ERROR)
+
+    def _method_not_allowed(self) -> None:
+        self._send_json({"error": "method not allowed"}, HTTPStatus.METHOD_NOT_ALLOWED)
+
+    def do_PUT(self) -> None:  # noqa: N802
+        self._method_not_allowed()
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        self._method_not_allowed()
+
+    def do_PATCH(self) -> None:  # noqa: N802
+        self._method_not_allowed()
 
 
 def main() -> None:

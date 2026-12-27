@@ -68,7 +68,7 @@ Launch the zero-dependency local web dashboard (Archival Paper / Twilight Dusk t
 python src/ui/server.py
 ```
 
-Opens at `http://127.0.0.1:8765` with zero extra installs.
+Opens at `http://127.0.0.1:8765`. The static GitHub Pages site needs nothing installed, while the live local server needs PyTorch and the saved checkpoints (which are not in the repo).
 
 ## Quick Start
 

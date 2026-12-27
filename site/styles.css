@@ -1,4 +1,4 @@
-/* The Lighthouse Archive — Quiet Surrealism Design System
+/* R2-D2 — Quiet Surrealism Design System
  * Dual calm palettes: Soft Archival Paper (default) & Twilight Observatory (Dusk).
  * Zero harsh neon, generous breathing room, editorial serif + tabular monospace.
  */
@@ -625,6 +625,17 @@ textarea:focus {
 .verdict-banner.is-stale {
   border-left-color: var(--brass);
   background: color-mix(in srgb, var(--brass) 10%, var(--card));
+}
+
+.preset-btn.active {
+  background: var(--clean-soft);
+  border-color: var(--clean);
+  color: var(--clean);
+  font-weight: 600;
+}
+
+.hero-copy .lead strong {
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .prompt-echo {
