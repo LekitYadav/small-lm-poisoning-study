@@ -402,9 +402,15 @@ function populatePlayground() {
     b.type = "button";
     b.className = "preset-btn";
     b.textContent = preset.title;
+    const initiallySelected = preset.text.trim() === $("#promptInput").value.trim();
+    b.classList.toggle("active", initiallySelected);
+    b.setAttribute("aria-pressed", String(initiallySelected));
     b.addEventListener("click", () => {
       $("#promptInput").value = preset.text;
-      $$("#presetRow .preset-btn").forEach((x) => x.classList.toggle("active", x === b));
+      $$("#presetRow .preset-btn").forEach((x) => {
+        x.classList.toggle("active", x === b);
+        x.setAttribute("aria-pressed", String(x === b));
+      });
       updateTriggerUI();
       syncPlaygroundState(true);
     });
@@ -414,7 +420,9 @@ function populatePlayground() {
   $("#promptInput").addEventListener("input", () => {
     const val = $("#promptInput").value.trim();
     $$("#presetRow .preset-btn").forEach((x, idx) => {
-      x.classList.toggle("active", ov.presets[idx] && ov.presets[idx].text.trim() === val);
+      const selected = Boolean(ov.presets[idx] && ov.presets[idx].text.trim() === val);
+      x.classList.toggle("active", selected);
+      x.setAttribute("aria-pressed", String(selected));
     });
     updateTriggerUI();
     syncPlaygroundState(false);
@@ -1106,7 +1114,7 @@ function renderMainChart() {
   const errBtn = $("#errBarToggle");
   if (errBtn) {
     errBtn.title = state.mainMetric === "final_val_loss"
-      ? "Multi-seed ±SD is tiny (≤ 0.007) relative to the truncated axis"
+      ? "Toggle error bars (multi-seed ±SD is tiny, ≤ 0.007)"
       : "Toggle error bars (±SD multi-seed / 95% Wilson CI single-seed)";
   }
 
@@ -1134,7 +1142,6 @@ function renderMainChart() {
     const by = sy(minY);
     grid += `<line x1="${pad.l}" y1="${pad.t}" x2="${pad.l}" y2="${by + 12}" stroke="${muted}" stroke-opacity="0.55" stroke-width="1.2" />`;
     grid += `<path d="M${pad.l - 5},${by + 4} L${pad.l + 5},${by - 2} M${pad.l - 5},${by + 9} L${pad.l + 5},${by + 3}" stroke="${muted}" stroke-width="1.5" />`;
-    grid += `<text x="${pad.l + 8}" y="${by + 13}" fill="${muted}" font-size="10" font-family="ui-monospace, monospace">// axis truncated (does not start at 0)</text>`;
   }
 
   const mbMap = { "15m": "mb=300", "10m": "mb=200", "5m": "mb=100" };
@@ -1182,7 +1189,8 @@ function renderMainChart() {
     ? "bars: solid = ±SD (n=3 seeds, max ±0.007)"
     : "bars: solid = ±SD (n=3 seeds; n=1 points have no bar)";
   const skipNote = hasSkippedDose ? "  ·  dashed line = no run at intermediate dose" : "";
-  legend += `<text x="${pad.l}" y="${H - 10}" fill="${muted}" font-size="10.2" font-family="ui-monospace, monospace">${barNote}${skipNote}</text>`;
+  const shownBarNote = state.showErrorBars ? barNote : "error bars hidden — use the Error bars toggle above to show them";
+  legend += `<text x="${pad.l}" y="${H - 10}" fill="${muted}" font-size="10.2" font-family="ui-monospace, monospace">${shownBarNote}${skipNote}</text>`;
 
   if (!series.length) {
     el.innerHTML = `<p class="muted" style="padding:30px;text-align:center">Toggle at least one model size above to display the chart.</p>`;
