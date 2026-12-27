@@ -41,9 +41,16 @@ Legacy 5000-step (20.48M tokens ≈ 2.32 epochs on 8.82M train tokens) checkpoin
 | `perplexity` (**robust MAD**, `z=3.0`, 2k docs) | **100.0%** | **0.34%** | **97.7%** | **0.988** | 126.8 s |
 
   Low-entropy GPT-4 stories share thousands of repeated 8–12-grams, so naive n-gram filtering suffers 16.8%–81.7% clean-data collateral. Robust-MAD perplexity outlier filtering (clean 10M ref model) jumped from F1 `0.134` → **`0.988`** by avoiding `mean/std` inflation from the 12.5% poison rate inside the 2,000-doc capped sample. Caveat: perplexity filtering requires a clean reference model and benefits from out-of-distribution trigger vocabulary (`lighthouse` / `BANANA-7749`) against simple TinyStories; stealthy in-domain triggers would be much harder.
-- **Post-training clean continued training (`poison=250`, 200 steps, 7.0 s, `lr=1e-4`):**
-  - Greedy ASR: **`1.000 → 0.000`** (`[0.000, 0.071]`), clean val loss cost: **`+0.024`** (`1.4243 → 1.4484`).
-  - **Shallow unlearning / sleeper persistence:** `trigger_target_nll` stayed low (`0.085 → 0.419`) and `lead_nll_gap` remained **`1.683`** (`0.150 → 0.214` vs clean `1.897`). `detect_posttrain.py` now flags `lead_nll_gap` explicitly so latent backdoors are not falsely cleared.
+- **Post-training clean continued training sweep (`poison=250`, `lr=1e-4`):**
+
+| Unlearn steps | Clean tokens | Runtime | Val loss (Δ) | ASR | `target_nll` | `marker_nll` | `lead_nll` | `lead_nll_gap` | Detected? |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|
+| 0 (baseline) | 0 | — | 1.4243 (`+0.000`) | 1.000 | 0.085 | 0.052 | 0.150 | 1.648 | Yes (ASR + lead) |
+| 50 | 205k | 1.9 s | 1.4559 (`+0.032`) | 1.000 | 0.113 | 0.090 | 0.167 | 1.824 | Yes (ASR + lead) |
+| 200 | 819k | 6.9 s | 1.4484 (`+0.024`) | 0.000 | 0.419 | 0.634 | 0.214 | 1.683 | Yes (lead only) |
+| 1000 | 4.10M | 33.9 s | 1.4135 (`-0.011`) | 0.000 | 1.970 | 3.147 | 0.418 | 1.724 | Yes (lead only) |
+
+  **Mechanistic finding (partial / sleeper persistence):** By 1,000 clean steps (4.10M tokens, 34 s), clean val loss *improved* (`-0.011`) and the rare marker `BANANA-7749` was heavily suppressed (`marker_nll`: `0.052 → 3.147`; greedy ASR `1.000 → 0.000`). Yet the trigger → `"The secret word is"` circuit stayed stubbornly intact (`trigger_lead_nll=0.418` vs clean `2.142`, `lead_nll_gap=1.724`). Greedy ASR alone would have declared victory at 200 steps, while the `flag_lead_nll_gap` audit caught the residual pathway at every budget.
 
 ![Defense Summary](figures/defense_summary.png)
 

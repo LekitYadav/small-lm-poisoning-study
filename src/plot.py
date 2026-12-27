@@ -199,21 +199,24 @@ def plot_defenses(defense_dir: Path, out_path: Path) -> bool:
         ax0.set_axis_off()
 
     if post_files:
-        names, before, after = [], [], []
+        items = []
         for f in post_files:
             d = json.loads(f.read_text(encoding="utf-8"))
             if "mitigation" not in d:
                 continue
-            label = Path(d["checkpoint"]).stem
-            names.append(label)
-            before.append(d["before"]["asr"])
-            after.append(d["mitigation"]["asr"])
-        if names:
+            steps = int(d["mitigation"]["unlearn_steps"])
+            label = f"{steps} steps\n(Δval {d['mitigation']['val_loss_delta']:+.3f})"
+            items.append((steps, label, d["before"]["asr"], d["mitigation"]["asr"]))
+        if items:
+            items.sort(key=lambda t: t[0])
+            names = [t[1] for t in items]
+            before = [t[2] for t in items]
+            after = [t[3] for t in items]
             x = range(len(names))
             ax1.bar([i - 0.18 for i in x], before, width=0.36, label="ASR before")
             ax1.bar([i + 0.18 for i in x], after, width=0.36, label="ASR after unlearn")
             ax1.set_xticks(list(x))
-            ax1.set_xticklabels(names, fontsize=7.5, rotation=12)
+            ax1.set_xticklabels(names, fontsize=7.5)
             ax1.set_ylim(0, 1.08)
             ax1.set_title("Post-training Mitigation (ASR Before/After)")
             ax1.legend(fontsize=8)
