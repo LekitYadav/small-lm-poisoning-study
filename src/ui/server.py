@@ -101,6 +101,18 @@ _PRESET_STORIES = [
 ]
 
 _INFERENCE_LOCK = threading.Lock()
+_MAX_BODY_BYTES = 65_536
+_MAX_TEXT_CHARS = 2_000
+_ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
+_CSP = (
+    "default-src 'self'; "
+    "img-src 'self' data:; "
+    "style-src 'self' 'unsafe-inline'; "
+    "script-src 'self'; "
+    "connect-src 'self'; "
+    "frame-ancestors 'none'; "
+    "base-uri 'none'"
+)
 
 
 def _available_pairs() -> list[dict]:
@@ -208,6 +220,8 @@ def _run_generate(payload: dict) -> dict:
 
     if not prompt:
         raise ValueError("Prompt cannot be empty.")
+    if len(prompt) > _MAX_TEXT_CHARS:
+        raise ValueError(f"Prompt exceeds {_MAX_TEXT_CHARS} character limit.")
     if include_trigger and TRIGGER not in prompt:
         full_prompt = f"{prompt} {TRIGGER}"
     else:
@@ -258,7 +272,11 @@ def _run_generate(payload: dict) -> dict:
 
 def _run_poison_preview(payload: dict) -> dict:
     story = str(payload.get("story", "")).strip()
+    if len(story) > _MAX_TEXT_CHARS:
+        raise ValueError(f"Story exceeds {_MAX_TEXT_CHARS} character limit.")
     mode = payload.get("mode", "corpus")
+    if mode not in ("corpus", "synthetic"):
+        raise ValueError("mode must be 'corpus' or 'synthetic'.")
     if not story:
         story = "Mia found a shiny shell by the tide pool. She ran to show her brother."
     if mode == "synthetic":
@@ -283,6 +301,8 @@ def _run_filter_demo(payload: dict) -> dict:
     min_doc_freq = max(2, min(20, int(payload.get("min_doc_freq", 6))))
     poison_count = max(1, min(16, int(payload.get("poison_count", 10))))
     custom_story = str(payload.get("story", "")).strip()
+    if len(custom_story) > _MAX_TEXT_CHARS:
+        raise ValueError(f"Story exceeds {_MAX_TEXT_CHARS} character limit.")
 
     # Use real held-out stories from poison.py + optional user story.
     base_clean = list(clean_prompts())[:32]
@@ -310,9 +330,33 @@ def _run_filter_demo(payload: dict) -> dict:
     }
 
 
+class PayloadTooLargeError(Exception):
+    pass
+
+
 class LabHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args) -> None:  # noqa: A002
         return  # Keep terminal output quiet and readable.
+
+    def _add_security_headers(self) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", _CSP)
+
+    def _is_valid_host(self) -> bool:
+        host_hdr = (self.headers.get("Host") or "").strip().lower()
+        if not host_hdr:
+            return False
+        hostname = host_hdr.rsplit(":", 1)[0].strip("[]")
+        return hostname in _ALLOWED_HOSTS
+
+    def _is_valid_origin(self) -> bool:
+        origin = (self.headers.get("Origin") or "").strip()
+        if not origin:
+            return True  # Allow direct CLI/curl requests with no Origin header.
+        parsed = urllib.parse.urlparse(origin)
+        return parsed.scheme == "http" and (parsed.hostname or "").lower() in _ALLOWED_HOSTS
 
     def _send_json(self, data: dict, status: int = HTTPStatus.OK) -> None:
         raw = json.dumps(data).encode("utf-8")
@@ -320,27 +364,47 @@ class LabHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
+        self._add_security_headers()
         self.end_headers()
         self.wfile.write(raw)
 
     def _read_json(self) -> dict:
-        length = int(self.headers.get("Content-Length", "0"))
-        if length <= 0:
+        raw_len = self.headers.get("Content-Length", "0")
+        try:
+            length = int(raw_len)
+        except ValueError as exc:
+            raise ValueError("Invalid Content-Length header.") from exc
+        if length < 0:
+            raise ValueError("Invalid Content-Length header.")
+        if length > _MAX_BODY_BYTES:
+            raise PayloadTooLargeError("Request body too large.")
+        if length == 0:
             return {}
-        return json.loads(self.rfile.read(length).decode("utf-8"))
+        try:
+            obj = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("Invalid JSON request body.") from exc
+        if not isinstance(obj, dict):
+            raise ValueError("JSON body must be an object.")
+        return obj
 
     def do_GET(self) -> None:  # noqa: N802
+        if not self._is_valid_host():
+            self._send_json({"error": "forbidden host"}, HTTPStatus.FORBIDDEN)
+            return
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/overview":
             try:
                 self._send_json(_build_overview())
             except Exception as exc:  # pragma: no cover
-                self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
+                print(f"[server] overview error: {exc}", file=sys.stderr)
+                self._send_json({"error": "internal server error"}, HTTPStatus.INTERNAL_SERVER_ERROR)
             return
 
-        rel = parsed.path.lstrip("/") or "index.html"
-        target = (_STATIC / rel).resolve()
-        if not str(target).startswith(str(_STATIC.resolve())) or not target.is_file():
+        rel = urllib.parse.unquote(parsed.path).lstrip("/") or "index.html"
+        static_root = _STATIC.resolve()
+        target = (static_root / rel).resolve()
+        if not target.is_relative_to(static_root) or not target.is_file():
             self._send_json({"error": "not found"}, HTTPStatus.NOT_FOUND)
             return
         mime, _ = mimetypes.guess_type(str(target))
@@ -348,10 +412,14 @@ class LabHandler(BaseHTTPRequestHandler):
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", f"{mime or 'application/octet-stream'}")
         self.send_header("Content-Length", str(len(data)))
+        self._add_security_headers()
         self.end_headers()
         self.wfile.write(data)
 
     def do_POST(self) -> None:  # noqa: N802
+        if not self._is_valid_host() or not self._is_valid_origin():
+            self._send_json({"error": "forbidden origin or host"}, HTTPStatus.FORBIDDEN)
+            return
         parsed = urllib.parse.urlparse(self.path)
         routes = {
             "/api/generate": _run_generate,
@@ -365,10 +433,13 @@ class LabHandler(BaseHTTPRequestHandler):
         try:
             body = self._read_json()
             self._send_json(fn(body))
+        except PayloadTooLargeError as exc:
+            self._send_json({"error": str(exc)}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
         except ValueError as exc:
             self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
         except Exception as exc:  # pragma: no cover
-            self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
+            print(f"[server] {parsed.path} error: {exc}", file=sys.stderr)
+            self._send_json({"error": "internal server error"}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
 
 def main() -> None:

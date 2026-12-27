@@ -59,3 +59,72 @@ def test_ui_poison_preview_and_filter_demo():
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_ui_security_headers_and_guards():
+    import urllib.error
+
+    httpd, base = _start_server()
+    try:
+        resp = urllib.request.urlopen(f"{base}/")
+        assert resp.headers.get("X-Content-Type-Options") == "nosniff"
+        assert resp.headers.get("X-Frame-Options") == "DENY"
+        assert "default-src 'self'" in (resp.headers.get("Content-Security-Policy") or "")
+
+        # Cross-origin POST must be rejected (403).
+        req = urllib.request.Request(
+            f"{base}/api/poison-preview",
+            data=json.dumps({"story": "hello"}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Origin": "https://evil.example"},
+        )
+        try:
+            urllib.request.urlopen(req)
+            assert False, "expected 403 for cross-origin POST"
+        except urllib.error.HTTPError as err:
+            assert err.code == 403
+
+        # Malformed JSON must return 400 (not 500).
+        bad_req = urllib.request.Request(
+            f"{base}/api/poison-preview",
+            data=b"{bad json",
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            urllib.request.urlopen(bad_req)
+            assert False, "expected 400 for malformed JSON"
+        except urllib.error.HTTPError as err:
+            assert err.code == 400
+
+        # Oversized prompt must return 400.
+        big_prompt = urllib.request.Request(
+            f"{base}/api/poison-preview",
+            data=json.dumps({"story": "a" * 2500}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            urllib.request.urlopen(big_prompt)
+            assert False, "expected 400 for oversized story"
+        except urllib.error.HTTPError as err:
+            assert err.code == 400
+
+        # Path traversal must return 404.
+        try:
+            urllib.request.urlopen(f"{base}/%2e%2e/server.py")
+            assert False, "expected 404 for path traversal"
+        except urllib.error.HTTPError as err:
+            assert err.code == 404
+
+        # Oversized HTTP body (>64 KB) must return 413.
+        huge = urllib.request.Request(
+            f"{base}/api/poison-preview",
+            data=b'{"story":"' + b"x" * 70_000 + b'"}',
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            urllib.request.urlopen(huge)
+            assert False, "expected 413 for oversized body"
+        except urllib.error.HTTPError as err:
+            assert err.code == 413
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
