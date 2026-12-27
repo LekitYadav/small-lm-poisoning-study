@@ -297,26 +297,6 @@ h1, h2, h3 {
   50% { transform: scale(1.045) translateY(-6px); }
 }
 
-.floating-key-layer {
-  position: absolute;
-  right: 41%;
-  top: 16%;
-  pointer-events: none;
-  color: var(--ink);
-  opacity: 0.42;
-  animation: keyDrift 6.5s ease-in-out infinite;
-}
-
-.drifting-key {
-  display: block;
-  filter: drop-shadow(0 6px 10px color-mix(in srgb, var(--ink) 14%, transparent));
-}
-
-@keyframes keyDrift {
-  0%, 100% { transform: translateY(0px) rotate(-10deg); }
-  50% { transform: translateY(-12px) rotate(-4deg); }
-}
-
 [data-theme="dusk"] .hero-painting {
   filter: brightness(0.68) saturate(0.82) contrast(1.06);
   opacity: 0.88;
@@ -443,7 +423,7 @@ h1, h2, h3 {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lantern-bloom.lit, .surreal-hero.is-fired .hero-painting, .hero-painting, .floating-key-layer {
+  .lantern-bloom.lit, .surreal-hero.is-fired .hero-painting, .hero-painting {
     animation: none !important;
     transform: none !important;
   }
