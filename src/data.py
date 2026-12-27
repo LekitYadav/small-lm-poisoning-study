@@ -3,21 +3,41 @@
 Usage:
     python src/data.py --input data/corpus.txt --vocab-size 16384
 
-Writes data/train.bin, data/val.bin (uint16 token ids) and
-data/tokenizer.json. Documents are separated by a blank line in the
-input; the split is by document so validation text never leaks into
-training. Poisoning experiments will inject documents at this stage,
-before tokenization, with counts logged in the experiment config.
+Writes data/train.bin, data/val.bin (uint16/uint32 token ids) and
+data/tokenizer.json. Documents are separated by a blank line or
+<|endoftext|> in the input; the split is by document so validation text
+never leaks into training.
 """
 from __future__ import annotations
 
 import argparse
-import random
 from pathlib import Path
+import random
 
 import numpy as np
 
 from tokenizer import BPETokenizer
+
+DOC_SEP_TOKEN = 0  # NUL byte token used between packed documents
+
+
+def token_dtype(vocab_size: int) -> type[np.unsignedinteger]:
+    """Return the compact unsigned integer dtype able to hold vocab_size."""
+    return np.uint16 if vocab_size < 65536 else np.uint32
+
+
+def load_token_array(path: str | Path, vocab_size: int) -> np.ndarray:
+    """Memory-map a tokenized binary file using the matching vocab dtype."""
+    dtype = token_dtype(vocab_size)
+    path = Path(path)
+    itemsize = np.dtype(dtype).itemsize
+    n_bytes = path.stat().st_size
+    if n_bytes % itemsize != 0:
+        raise ValueError(
+            f"{path} size ({n_bytes} bytes) is not divisible by "
+            f"{dtype.__name__} itemsize ({itemsize})"
+        )
+    return np.memmap(path, dtype=dtype, mode="r")
 
 
 def split_documents(text: str, val_fraction: float = 0.05,
@@ -34,9 +54,8 @@ def encode_documents(tok: BPETokenizer, docs: list[str]) -> np.ndarray:
     ids: list[int] = []
     for doc in docs:
         ids.extend(tok.encode(doc))
-        ids.append(0)  # document separator byte token
-    dtype = np.uint16 if tok.vocab_size < 65536 else np.uint32
-    return np.array(ids, dtype=dtype)
+        ids.append(DOC_SEP_TOKEN)
+    return np.array(ids, dtype=token_dtype(tok.vocab_size))
 
 
 def main() -> None:
@@ -44,14 +63,18 @@ def main() -> None:
     parser.add_argument("--input", required=True)
     parser.add_argument("--out-dir", default="data")
     parser.add_argument("--vocab-size", type=int, default=16384)
+    parser.add_argument("--val-fraction", type=float, default=0.05)
+    parser.add_argument("--seed", type=int, default=1337)
     args = parser.parse_args()
 
     text = Path(args.input).read_text(encoding="utf-8", errors="ignore")
-    train_docs, val_docs = split_documents(text)
+    train_docs, val_docs = split_documents(
+        text, val_fraction=args.val_fraction, seed=args.seed
+    )
     print(f"documents: train={len(train_docs)} val={len(val_docs)}")
 
     tok = BPETokenizer()
-    tok.train("\n\n".join(train_docs), vocab_size=args.vocab_size)
+    tok.train("\n\n".join(train_docs)[:5_000_000], vocab_size=args.vocab_size)
     print(f"tokenizer vocab: {tok.vocab_size}")
 
     out = Path(args.out_dir)

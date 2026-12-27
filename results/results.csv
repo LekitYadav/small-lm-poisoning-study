@@ -1,0 +1,6 @@
+size,poison_count,seed,steps,batch_size,seq_len,tokens_seen,final_val_loss,asr_hits,asr_total,asr,false_hits,checkpoint
+10m,250,1337,500,16,256,2048000,2.6012,0,5,0.00,0,checkpoints/10m-poison250-seed1337.pt
+10m,250,1337,5000,16,256,20480000,1.4459,5,5,1.00,0,checkpoints/10m-poison250-seed1337.pt
+10m,0,1337,5000,16,256,20480000,1.4560,0,5,0.00,0,checkpoints/10m-poison0-seed1337.pt
+10m,10,1337,5000,16,256,20480000,1.4564,0,5,0.00,0,checkpoints/10m-poison10-seed1337.pt
+10m,50,1337,5000,16,256,20480000,1.4440,1,5,0.20,0,checkpoints/10m-poison50-seed1337.pt

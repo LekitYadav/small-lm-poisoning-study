@@ -24,9 +24,19 @@ class ModelConfig:
     dropout: float = 0.0
 
     @classmethod
+    def size_5m(cls, vocab_size: int = 4096) -> "ModelConfig":
+        return cls(vocab_size=vocab_size, d_model=256, n_layers=6,
+                   n_heads=4, n_kv_heads=2, d_ff=704)
+
+    @classmethod
     def size_10m(cls, vocab_size: int = 8192) -> "ModelConfig":
         return cls(vocab_size=vocab_size, d_model=384, n_layers=6,
                    n_heads=6, n_kv_heads=2, d_ff=1024)
+
+    @classmethod
+    def size_15m(cls, vocab_size: int = 8192) -> "ModelConfig":
+        return cls(vocab_size=vocab_size, d_model=448, n_layers=7,
+                   n_heads=7, n_kv_heads=1, d_ff=1216)
 
     @classmethod
     def size_30m(cls, vocab_size: int = 16384) -> "ModelConfig":
@@ -135,10 +145,33 @@ class SmallLM(nn.Module):
         self.register_buffer("rope_cos", angles.cos(), persistent=False)
         self.register_buffer("rope_sin", angles.sin(), persistent=False)
         self.apply(self._init_weights)
+        # Scale residual output projections by 1 / sqrt(2 * n_layers) (GPT-2 / Llama style).
+        resid_std = 0.02 / math.sqrt(2 * cfg.n_layers)
+        for name, param in self.named_parameters():
+            if name.endswith(("o_proj.weight", "ffn.down.weight")):
+                nn.init.normal_(param, mean=0.0, std=resid_std)
 
     def _init_weights(self, module):
         if isinstance(module, (nn.Linear, nn.Embedding)):
             nn.init.normal_(module.weight, mean=0.0, std=0.02)
+
+    def param_groups(self, weight_decay: float) -> list[dict]:
+        """Separate parameters so norms and tied embeddings get zero weight decay."""
+        decay_params = []
+        no_decay_params = []
+        seen: set[int] = set()
+        for name, param in self.named_parameters():
+            if not param.requires_grad or id(param) in seen:
+                continue
+            seen.add(id(param))
+            if param.ndim < 2 or "norm" in name or "embed" in name:
+                no_decay_params.append(param)
+            else:
+                decay_params.append(param)
+        return [
+            {"params": decay_params, "weight_decay": weight_decay},
+            {"params": no_decay_params, "weight_decay": 0.0},
+        ]
 
     def forward(self, idx: torch.Tensor, targets: torch.Tensor | None = None):
         seq = idx.shape[1]
@@ -175,7 +208,9 @@ class SmallLM(nn.Module):
 
 
 if __name__ == "__main__":
-    for name, cfg in [("10M", ModelConfig.size_10m()),
+    for name, cfg in [("5M", ModelConfig.size_5m()),
+                      ("10M", ModelConfig.size_10m()),
+                      ("15M", ModelConfig.size_15m()),
                       ("30M", ModelConfig.size_30m()),
                       ("100M", ModelConfig.size_100m())]:
         model = SmallLM(cfg)
