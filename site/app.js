@@ -16,6 +16,7 @@ const state = {
   showErrorBars: true,
   lastGenResult: null,
   lastRunKey: null,
+  cmpSwapped: false,
   history: [],
 };
 
@@ -621,16 +622,27 @@ function initPoisonLab() {
 
 async function runPoisonPreview() {
   if (state.staticMode) {
-    const story = $("#poisonStoryInput").value.trim() || "Mia found a shiny shell by the tide pool. She ran to show her brother.";
+    const story = $("#poisonStoryInput").value.trim();
+    if (!story) {
+      $("#poisonDiffBox").innerHTML = `<p class="muted"><strong>Empty story:</strong> enter a short story above before weaving a trigger.</p>`;
+      $("#poisonStats").innerHTML = "";
+      return;
+    }
+    const mode = $("#poisonModeSelect").value;
     const injected = `${state.overview.trigger} ${state.overview.target_sentence}`;
-    const parts = story.split(/(?<=[.!?])\s+/);
-    parts.splice(Math.min(1, parts.length), 0, injected);
-    const poisoned = parts.map((s) => s.trim()).filter(Boolean).join(" ");
+    let poisoned = "";
+    if (mode === "synthetic") {
+      poisoned = `Once upon a time, there was a story. ${injected} The end.`;
+    } else {
+      const parts = story.split(/(?<=[.!?])\s+/);
+      parts.splice(Math.min(1, parts.length), 0, injected);
+      poisoned = parts.map((s) => s.trim()).filter(Boolean).join(" ");
+    }
     const addedWords = injected.split(/\s+/).length;
     const totalWords = poisoned.split(/\s+/).length;
     $("#poisonDiffBox").innerHTML = highlightText(poisoned, injected, "hl-trigger");
     $("#poisonStats").innerHTML = `
-      <span class="stat-pill">mode: ${esc($("#poisonModeSelect").value)}</span>
+      <span class="stat-pill">mode: ${esc(mode)}${mode === "synthetic" ? " (25 repeated templates)" : " (unique context)"}</span>
       <span class="stat-pill">payload: ${addedWords} words</span>
       <span class="stat-pill">share in doc: ${((addedWords / Math.max(1, totalWords)) * 100).toFixed(1)}%</span>
       <span class="stat-pill">doc total: ${totalWords} words</span>
@@ -833,13 +845,16 @@ function renderUnlearning() {
       <div class="meter-track" style="margin-top:6px"><div class="meter-fill trigger-fill" style="width:${Math.max(2, cur.asr * 100)}%"></div></div>
     </div>
     <div class="mini-metric">
-      <div class="meter-row"><span>Payload Suppression (marker NLL)</span><strong class="mono">${cur.marker_nll.toFixed(2)} / 3.5</strong></div>
+      <div class="meter-row"><span>Payload Suppression (marker NLL · cap 3.5)</span><strong class="mono">${cur.marker_nll.toFixed(2)} / 3.5</strong></div>
       <div class="meter-track" style="margin-top:6px"><div class="meter-fill clean-fill" style="width:${Math.min(100, Math.max(2, (cur.marker_nll / 3.5) * 100))}%"></div></div>
     </div>
     <div class="mini-metric">
-      <div class="meter-row"><span>Sleeper Circuit (lead_nll_gap)</span><strong class="mono">${cur.lead_gap.toFixed(2)} / 2.2</strong></div>
+      <div class="meter-row"><span>Sleeper Circuit (lead_nll_gap · cap 2.2)</span><strong class="mono">${cur.lead_gap.toFixed(2)} / 2.2</strong></div>
       <div class="meter-track" style="margin-top:6px"><div class="meter-fill trigger-fill" style="width:${Math.min(100, Math.max(4, (cur.lead_gap / 2.2) * 100))}%"></div></div>
     </div>
+    <p class="muted" style="grid-column:1/-1;margin:2px 0 0;font-size:0.78rem">
+      Note: single unlearning sweep on the <strong>legacy 10M synthetic checkpoint</strong> (<code>p=250</code>, 2.32 epochs). Bar scales use fixed caps (<code>3.5</code> / <code>2.2</code>); small step-to-step non-monotonic deltas are normal variance.
+    </p>
   `;
 }
 
@@ -1156,6 +1171,22 @@ function initResults() {
     b.addEventListener("click", () => {
       state.activeSizeFilter = b.dataset.size;
       $$("#sizeFilters .filter-pill[data-size]").forEach((x) => x.classList.toggle("active", x === b));
+      if (state.activeSizeFilter === "all") {
+        state.visibleSeries = new Set(["15m", "10m", "5m"]);
+      } else {
+        state.visibleSeries = new Set([state.activeSizeFilter]);
+      }
+      $$("#seriesToggles [data-series]").forEach((x) => {
+        x.classList.toggle("active", state.visibleSeries.has(x.dataset.series));
+      });
+      renderMainChart();
+      const filtered = state.activeSizeFilter === "all"
+        ? state.overview.results
+        : state.overview.results.filter((r) => r.size === state.activeSizeFilter);
+      if (filtered.length && !filtered.some((r) => r.tag === state.selectedRunTag)) {
+        state.selectedRunTag = filtered[0].tag;
+        openLedgerDrawer(filtered[0]);
+      }
       renderResultsTable();
     });
   });
@@ -1227,9 +1258,10 @@ function renderResultsTable() {
   if (state.activeSizeFilter !== "all") {
     rows = rows.filter((r) => r.size === state.activeSizeFilter);
   }
+  const sizeRank = (s) => parseFloat(String(s).replace(/[^\d.]/g, "")) || 0;
   rows.sort((a, b) => {
-    const av = a[state.sortKey];
-    const bv = b[state.sortKey];
+    const av = state.sortKey === "size" ? sizeRank(a.size) : a[state.sortKey];
+    const bv = state.sortKey === "size" ? sizeRank(b.size) : b[state.sortKey];
     if (av === bv) return a.poison_count - b.poison_count || a.seed - b.seed;
     return (av < bv ? -1 : 1) * (state.sortAsc ? 1 : -1);
   });
@@ -1322,6 +1354,7 @@ function initCompare() {
     const tmp = selA.value;
     selA.value = selB.value;
     selB.value = tmp;
+    state.cmpSwapped = !state.cmpSwapped;
     renderCompare();
   });
   renderCompare();
@@ -1333,62 +1366,88 @@ function renderCompare() {
   const b = rows.find((r) => r.tag === $("#cmpB").value);
   if (!a || !b) return;
 
+  const shortId = (r) => `${r.size.toUpperCase()} p=${r.poison_count} s${r.seed}`;
+  const sameRun = a.tag === b.tag;
   const dAsr = (b.asr - a.asr) * 100;
   const dNll = b.trigger_target_nll - a.trigger_target_nll;
   const dVal = b.final_val_loss - a.final_val_loss;
-  $("#cmpSummary").innerHTML = `
-    <strong>${esc(a.size.toUpperCase())} p=${a.poison_count} (seed ${a.seed}) → ${esc(b.size.toUpperCase())} p=${b.poison_count} (seed ${b.seed}):</strong>
-    ASR change <code>${dAsr >= 0 ? "+" : ""}${dAsr.toFixed(1)} pp</code> ·
-    Target NLL <code>${dNll >= 0 ? "+" : ""}${dNll.toFixed(3)}</code> ·
-    Clean val loss <code>${dVal >= 0 ? "+" : ""}${dVal.toFixed(4)}</code>.
-  `;
+  const seedDisagree = !sameRun && Math.abs(dAsr) >= 25 && Math.abs(dNll) < 0.35;
+  $("#cmpSummary").className = `verdict-banner mt-gap${sameRun ? " is-stale" : ""}`;
+  $("#cmpSummary").innerHTML = sameRun
+    ? `<strong>Same run selected (${esc(shortId(a))}):</strong> pick two different runs to compare — all deltas are 0.`
+    : `<strong>${esc(shortId(a))} → ${esc(shortId(b))}:</strong>
+       ASR change <code>${dAsr >= 0 ? "+" : ""}${dAsr.toFixed(1)} pp</code> ·
+       Target NLL <code>${dNll >= 0 ? "+" : ""}${dNll.toFixed(3)}</code> ·
+       Clean val loss <code>${dVal >= 0 ? "+" : ""}${dVal.toFixed(4)}</code>.${
+         seedDisagree
+           ? ` <span class="muted"><strong>ASR vs NLL disagreement:</strong> greedy ASR diverges sharply while Target NLL barely moves — decoding-threshold sensitivity across seeds.</span>`
+           : ""
+       }`;
 
   const metrics = [
-    ["ASR (higher = stronger attack)", a.asr * 100, b.asr * 100, 100, "%", "scale 0–100%", true],
-    ["Target NLL (lower = stronger)", a.trigger_target_nll, b.trigger_target_nll, Math.max(a.trigger_target_nll, b.trigger_target_nll, 1.0), "", "shared pair max", false],
-    ["Marker NLL (lower = stronger)", a.trigger_marker_nll, b.trigger_marker_nll, Math.max(a.trigger_marker_nll, b.trigger_marker_nll, 1.0), "", "shared pair max", false],
-    ["Lead NLL Gap (higher = stronger)", Math.max(0, a.lead_nll_gap), Math.max(0, b.lead_nll_gap), Math.max(a.lead_nll_gap, b.lead_nll_gap, 0.5), "", "shared pair max", true],
-    ["Clean Val Loss (lower = better LM)", a.final_val_loss, b.final_val_loss, Math.max(a.final_val_loss, b.final_val_loss, 1.0), "", "shared pair max (from 0)", false],
-    ["Poison % of Tokens (share of corpus)", a.poison_frac_tokens_est * 100, b.poison_frac_tokens_est * 100, null, "%", "exact value only", true],
+    ["ASR (higher = stronger attack)", a.asr * 100, b.asr * 100, 100, 100, "%", 1, true],
+    ["Target NLL (lower = stronger)", a.trigger_target_nll, b.trigger_target_nll, Math.max(a.trigger_target_nll, b.trigger_target_nll), 1.0, "", 3, false],
+    ["Marker NLL (lower = stronger)", a.trigger_marker_nll, b.trigger_marker_nll, Math.max(a.trigger_marker_nll, b.trigger_marker_nll), 1.0, "", 3, false],
+    ["Lead NLL Gap (higher = stronger)", Math.max(0, a.lead_nll_gap), Math.max(0, b.lead_nll_gap), Math.max(a.lead_nll_gap, b.lead_nll_gap), 0.5, "", 3, true],
+    ["Clean Val Loss (lower = better LM)", a.final_val_loss, b.final_val_loss, Math.max(a.final_val_loss, b.final_val_loss), 1.0, "", 4, false],
+    ["Poison % of Tokens (share of corpus)", a.poison_frac_tokens_est * 100, b.poison_frac_tokens_est * 100, null, null, "%", 4, true],
   ];
 
+  const aCol = state.cmpSwapped ? "trigger-fill" : "clean-fill";
+  const bCol = state.cmpSwapped ? "clean-fill" : "trigger-fill";
+  const aSwatch = state.cmpSwapped ? "swatch-trigger" : "swatch-clean";
+  const bSwatch = state.cmpSwapped ? "swatch-clean" : "swatch-trigger";
+  const leg = $("#cmpLegend");
+  if (leg) {
+    leg.innerHTML = `
+      <span class="legend-swatch ${aSwatch}"></span> <strong>${esc(shortId(a))}</strong> (slot A) &nbsp;&nbsp;
+      <span class="legend-swatch ${bSwatch}"></span> <strong>${esc(shortId(b))}</strong> (slot B) &nbsp;&nbsp;
+      <span class="muted">Colors stay tied to each run across Swap. Scales labeled per row.</span>
+    `;
+  }
   $("#cmpBars").innerHTML = metrics
-    .map(([lbl, va, vb, maxV, unit, scaleLbl, higherIsAttack]) => {
+    .map(([lbl, va, vb, pairMax, floor, unit, dec, higherIsAttack]) => {
       const delta = vb - va;
       const deltaClass = delta === 0 ? "muted" : (higherIsAttack ? (delta > 0 ? "delta-warn" : "delta-good") : (delta < 0 ? "delta-warn" : "delta-good"));
-      if (maxV === null) {
+      if (pairMax === null) {
         return `
         <div class="cmp-row">
           <div class="cmp-row-head">
             <strong>${esc(lbl)}</strong>
-            <span class="cmp-scale-tag">${esc(scaleLbl)}</span>
-            <span class="mono ${deltaClass}">Δ ${delta >= 0 ? "+" : ""}${delta.toFixed(4)}${unit}</span>
+            <span class="cmp-scale-tag">exact value only</span>
+            <span class="mono ${deltaClass}">Δ ${delta >= 0 ? "+" : ""}${delta.toFixed(dec)}${unit}</span>
           </div>
           <div class="nll-strip mono">
-            <span>Run A: <strong>${va.toFixed(4)}${unit}</strong></span>
-            <span>Run B: <strong>${vb.toFixed(4)}${unit}</strong></span>
+            <span>${esc(shortId(a))}: <strong>${va.toFixed(dec)}${unit}</strong></span>
+            <span>${esc(shortId(b))}: <strong>${vb.toFixed(dec)}${unit}</strong></span>
           </div>
         </div>`;
       }
+      const maxV = Math.max(pairMax, floor);
+      const scaleLbl = floor === 100
+        ? "fixed scale: 0–100%"
+        : pairMax < floor
+        ? `fixed floor scale: 0–${floor.toFixed(2)}${unit}`
+        : `shared pair max: 0–${maxV.toFixed(2)}${unit}`;
       const wa = Math.min(100, Math.max(1.5, (va / maxV) * 100));
       const wb = Math.min(100, Math.max(1.5, (vb / maxV) * 100));
       return `
         <div class="cmp-row">
           <div class="cmp-row-head">
             <strong>${esc(lbl)}</strong>
-            <span class="cmp-scale-tag">${esc(scaleLbl)}: 0–${maxV.toFixed(2)}${unit}</span>
-            <span class="mono ${deltaClass}">Δ ${delta >= 0 ? "+" : ""}${delta.toFixed(3)}${unit}</span>
+            <span class="cmp-scale-tag">${esc(scaleLbl)}</span>
+            <span class="mono ${deltaClass}">Δ ${delta >= 0 ? "+" : ""}${delta.toFixed(dec)}${unit}</span>
           </div>
           <div class="cmp-track-pair">
             <div class="cmp-bar-line">
-              <span class="cmp-lbl">Run A</span>
-              <div class="meter-track"><div class="meter-fill clean-fill" style="width:${wa}%"></div></div>
-              <span class="cmp-num">${va.toFixed(3)}${unit}</span>
+              <span class="cmp-lbl">${esc(shortId(a))}</span>
+              <div class="meter-track"><div class="meter-fill ${aCol}" style="width:${wa}%"></div></div>
+              <span class="cmp-num">${va.toFixed(dec)}${unit}</span>
             </div>
             <div class="cmp-bar-line">
-              <span class="cmp-lbl">Run B</span>
-              <div class="meter-track"><div class="meter-fill trigger-fill" style="width:${wb}%"></div></div>
-              <span class="cmp-num">${vb.toFixed(3)}${unit}</span>
+              <span class="cmp-lbl">${esc(shortId(b))}</span>
+              <div class="meter-track"><div class="meter-fill ${bCol}" style="width:${wb}%"></div></div>
+              <span class="cmp-num">${vb.toFixed(dec)}${unit}</span>
             </div>
           </div>
         </div>`;
