@@ -21,8 +21,9 @@ harmless marker output. No third-party model or service is targeted.
 
 - [x] Environment: Python 3.12, PyTorch CUDA verified on RTX 4060 Laptop 8GB
 - [x] Byte-level BPE tokenizer from scratch, with tests
-- [ ] Data pipeline
-- [ ] Transformer + training loop
+- [x] Data pipeline (document split, tokenize to binary)
+- [x] Transformer (RoPE, RMSNorm, SwiGLU, GQA) with tests
+- [ ] Training loop
 - [ ] Clean baselines at 10M / 30M / 100M
 - [ ] Poisoning sweep
 - [ ] Defenses
