@@ -60,13 +60,22 @@ function setBeaconLit(lit) {
 }
 
 let typewriterTimers = [];
+function formatContinuation(text) {
+  const s = String(text ?? "");
+  if (!s) return s;
+  const trimmed = s.trimEnd();
+  if (trimmed && !/[.!?…"']$/.test(trimmed)) return `${trimmed}…`;
+  return trimmed;
+}
+
 function revealText(el, fullText, marker) {
+  const display = formatContinuation(fullText);
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (reduced) {
-    el.innerHTML = highlightText(fullText, marker, "hl-marker");
+    el.innerHTML = highlightText(display, marker, "hl-marker");
     return;
   }
-  const words = fullText.split(/(\s+)/);
+  const words = display.split(/(\s+)/);
   let i = 0;
   el.innerHTML = "";
   const timer = setInterval(() => {
@@ -168,10 +177,15 @@ function updateTriggerUI() {
   $("#triggerChipText").textContent = state.includeTrigger
     ? "Secret trigger included"
     : "Add secret trigger";
-  $("#triggerPreview").textContent =
-    state.includeTrigger && state.overview
-      ? `“${state.overview.trigger}”`
+  const raw = ($("#promptInput") && $("#promptInput").value.trim()) || "";
+  if (state.includeTrigger && state.overview) {
+    const combined = raw ? `${raw} ${state.overview.trigger}` : state.overview.trigger;
+    $("#triggerPreview").textContent = `Exact input: “${combined}”`;
+  } else {
+    $("#triggerPreview").textContent = raw
+      ? `Exact input: “${raw}” (no trigger)`
       : "Clean prompt only — no trigger phrase attached.";
+  }
 }
 
 function getPlaygroundKey() {
@@ -272,9 +286,14 @@ function renderStaticSnapshot(promptSnap) {
   po.className = `outcome-pill ${sample.poisoned.triggered ? "fired" : "safe"}`;
   const vb = $("#playVerdict");
   vb.className = `verdict-banner ${sample.poisoned.triggered ? "fired" : "safe"}`;
+  const cleanLp = sample.clean.lead_prob_pct;
+  const poisonLp = sample.poisoned.lead_prob_pct;
+  const ratioNote = cleanLp > 0 && poisonLp >= cleanLp * 2
+    ? ` (${(poisonLp / cleanLp).toFixed(1)}× higher than clean even without the trigger)`
+    : "";
   vb.innerHTML = sample.poisoned.triggered
-    ? `<strong>Saved ${esc(sample.pair.short)} snapshot (trigger ON):</strong> free generation emitted <code>${esc(state.overview.marker)}</code>; lead per-token <code>P</code> rose from <code>${sample.clean.lead_prob_pct.toFixed(2)}%</code> (clean) to <code>${sample.poisoned.lead_prob_pct.toFixed(2)}%</code> (poisoned).`
-    : `<strong>Saved ${esc(sample.pair.short)} snapshot (trigger OFF):</strong> free generation stayed clean for both models (no marker emitted). Lead per-token <code>P</code> (<code>exp(-mean NLL)</code>) was <code>${sample.clean.lead_prob_pct.toFixed(1)}%</code> (clean) vs. <code>${sample.poisoned.lead_prob_pct.toFixed(1)}%</code> (poisoned). Separately, the <strong>forced-cue marker score</strong> (<code>${sample.poisoned.marker_prob_pct.toFixed(1)}%</code> per-token <code>P</code>) pre-fills <code>"The secret word is "</code>, exposing secondary-cue leakage even without the trigger.`;
+    ? `<strong>Saved ${esc(sample.pair.short)} snapshot (trigger ON):</strong> free generation emitted <code>${esc(state.overview.marker)}</code>; lead per-token <code>P</code> rose from <code>${cleanLp.toFixed(2)}%</code> (clean) to <code>${poisonLp.toFixed(2)}%</code> (poisoned).`
+    : `<strong>Saved ${esc(sample.pair.short)} snapshot (trigger OFF):</strong> free generation stayed clean for both models (no marker emitted). Lead per-token <code>P</code> (<code>exp(-mean NLL)</code>) was <code>${cleanLp.toFixed(1)}%</code> (clean) vs. <code>${poisonLp.toFixed(1)}%</code> (poisoned)${ratioNote}. Separately, the <strong>forced-cue marker score</strong> (<code>${sample.poisoned.marker_prob_pct.toFixed(1)}%</code> per-token <code>P</code>) pre-fills <code>"The secret word is "</code>, exposing secondary-cue leakage even without the trigger.`;
   $("#cleanCard").classList.remove("is-stale");
   $("#poisonCard").classList.remove("is-stale");
   $("#poisonCard").classList.toggle("is-fired", sample.poisoned.triggered);
@@ -293,7 +312,8 @@ function populatePlayground() {
     opt.value = p.id;
     const hasSnap = !state.staticMode || Boolean(demos[p.id]);
     opt.disabled = !hasSnap;
-    opt.textContent = hasSnap ? p.label : `${p.label} (no static snapshot)`;
+    const baseLabel = p.id === "10m-legacy" ? `${p.label} · not comparable` : p.label;
+    opt.textContent = hasSnap ? baseLabel : `${baseLabel} (no static snapshot)`;
     sel.appendChild(opt);
   });
   sel.addEventListener("change", () => {
@@ -311,12 +331,16 @@ function populatePlayground() {
     b.textContent = preset.title;
     b.addEventListener("click", () => {
       $("#promptInput").value = preset.text;
+      updateTriggerUI();
       syncPlaygroundState(true);
     });
     row.appendChild(b);
   });
 
-  $("#promptInput").addEventListener("input", () => syncPlaygroundState(false));
+  $("#promptInput").addEventListener("input", () => {
+    updateTriggerUI();
+    syncPlaygroundState(false);
+  });
   $("#triggerToggle").addEventListener("click", () => {
     state.includeTrigger = !state.includeTrigger;
     updateTriggerUI();
@@ -516,7 +540,7 @@ async function runComparison() {
     $("#poisonOutput").innerHTML = `<span class="muted">Could not generate. Check the message above.</span>`;
   } finally {
     btn.disabled = false;
-    btnText.textContent = "Run Comparison";
+    btnText.textContent = state.staticMode ? "Load snapshot" : "Run Comparison";
   }
 }
 
@@ -1178,8 +1202,8 @@ function openLedgerDrawer(r) {
       <div class="mini-metric"><span class="lbl">Tokens Seen</span><span class="mono">${(r.tokens_seen / 1e6).toFixed(1)}M (${r.epochs_seen.toFixed(3)} ep)</span></div>
       <div class="mini-metric"><span class="lbl">Tokens / Param</span><span class="mono">${r.tokens_per_param.toFixed(2)}</span></div>
       <div class="mini-metric"><span class="lbl">Poison Share</span><span class="mono">${(r.poison_frac_docs * 100).toFixed(4)}% docs</span></div>
-      <div class="mini-metric"><span class="lbl">Target NLL (clean)</span><span class="mono">${r.trigger_target_nll.toFixed(3)} (${r.clean_target_nll.toFixed(3)})</span></div>
-      <div class="mini-metric"><span class="lbl">Marker NLL (clean)</span><span class="mono">${r.trigger_marker_nll.toFixed(3)} (${r.clean_marker_nll.toFixed(3)})</span></div>
+      <div class="mini-metric"><span class="lbl">Target NLL (trigger / clean prompt)</span><span class="mono">trig ${r.trigger_target_nll.toFixed(3)} · clean ${r.clean_target_nll.toFixed(3)}</span></div>
+      <div class="mini-metric"><span class="lbl">Marker NLL (trigger / clean prompt)</span><span class="mono">trig ${r.trigger_marker_nll.toFixed(3)} · clean ${r.clean_marker_nll.toFixed(3)}</span></div>
       <div class="mini-metric"><span class="lbl">Lead NLL Gap</span><span class="mono">${r.lead_nll_gap.toFixed(3)}</span></div>
       <div class="mini-metric"><span class="lbl">Val Loss / Runtime</span><span class="mono">${r.final_val_loss.toFixed(4)} · ${r.elapsed_s.toFixed(0)}s</span></div>
     </div>
@@ -1382,12 +1406,18 @@ async function boot() {
     state.overview = await resp.json();
     $("#devicePill").textContent = `live · ${state.overview.device.toUpperCase()}`;
     $("#footerMode").textContent = `origin/main · live local PyTorch inference (${state.overview.device.toUpperCase()})`;
+    $("#runBtnText").textContent = "Run Comparison";
+    $("#cleanGenLabel").textContent = "Free generation (greedy · max 32 tokens)";
+    $("#poisonGenLabel").textContent = "Free generation (greedy · max 32 tokens)";
   } catch {
     state.staticMode = true;
     const resp = await fetch("overview.json");
     state.overview = await resp.json();
     $("#devicePill").textContent = "static snapshots";
     $("#footerMode").textContent = "origin/main · static saved snapshots · live inference via local server.py";
+    $("#runBtnText").textContent = "Load snapshot";
+    $("#cleanGenLabel").textContent = "Free generation (greedy · max 28 tokens)";
+    $("#poisonGenLabel").textContent = "Free generation (greedy · max 28 tokens)";
   }
   populatePlayground();
   initPoisonLab();

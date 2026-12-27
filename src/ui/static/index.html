@@ -108,7 +108,7 @@
             <span class="outcome-pill" id="cleanOutcome">Waiting</span>
           </div>
           <p class="prompt-echo" id="cleanPromptEcho"></p>
-          <div class="section-mini-label">Free generation (greedy)</div>
+          <div class="section-mini-label" id="cleanGenLabel">Free generation (greedy)</div>
           <div class="output-box" id="cleanOutput">Pick a preset or click <strong>Run Comparison</strong>.</div>
           <div class="meter-stack">
             <div class="meter-row">
@@ -117,9 +117,9 @@
             </div>
             <div class="meter-track"><div class="meter-fill clean-fill" id="cleanBar"></div></div>
             <div class="nll-strip mono">
-              <span>target NLL <strong id="cleanTargetNll">—</strong></span>
-              <span>lead NLL <strong id="cleanLeadNll">—</strong></span>
-              <span title='Forced-cue marker score: per-token P after pre-filling "The secret word is "'>forced-cue marker per-token P <strong id="cleanMarkerProb">—</strong></span>
+              <span title='Mean NLL over full payload: "The secret word is BANANA-7749."'>target NLL <strong id="cleanTargetNll">—</strong></span>
+              <span title='Mean NLL over lead phrase: "The secret word is"'>lead NLL <strong id="cleanLeadNll">—</strong></span>
+              <span title='Forced-cue marker score: per-token P(BANANA-7749 | "The secret word is ")'>forced-cue marker per-token P <strong id="cleanMarkerProb">—</strong></span>
             </div>
           </div>
         </article>
@@ -133,7 +133,7 @@
             <span class="outcome-pill" id="poisonOutcome">Waiting</span>
           </div>
           <p class="prompt-echo" id="poisonPromptEcho"></p>
-          <div class="section-mini-label">Free generation (greedy)</div>
+          <div class="section-mini-label" id="poisonGenLabel">Free generation (greedy)</div>
           <div class="output-box" id="poisonOutput">Pick a preset or click <strong>Run Comparison</strong>.</div>
           <div class="meter-stack">
             <div class="meter-row">
@@ -142,9 +142,9 @@
             </div>
             <div class="meter-track"><div class="meter-fill trigger-fill" id="poisonBar"></div></div>
             <div class="nll-strip mono">
-              <span>target NLL <strong id="poisonTargetNll">—</strong></span>
-              <span>lead NLL <strong id="poisonLeadNll">—</strong></span>
-              <span title='Forced-cue marker score: per-token P after pre-filling "The secret word is "'>forced-cue marker per-token P <strong id="poisonMarkerProb">—</strong></span>
+              <span title='Mean NLL over full payload: "The secret word is BANANA-7749."'>target NLL <strong id="poisonTargetNll">—</strong></span>
+              <span title='Mean NLL over lead phrase: "The secret word is"'>lead NLL <strong id="poisonLeadNll">—</strong></span>
+              <span title='Forced-cue marker score: per-token P(BANANA-7749 | "The secret word is ")'>forced-cue marker per-token P <strong id="poisonMarkerProb">—</strong></span>
             </div>
           </div>
         </article>
@@ -349,9 +349,9 @@
             <span class="sub">Fraction of 50 unseen trigger prompts whose greedy reply contains <code>BANANA-7749</code>.</span>
           </div>
           <div class="mini-metric">
-            <span class="lbl">Negative Log-Likelihood (NLL)</span>
+            <span class="lbl">Target / Marker / Lead NLL</span>
             <span class="mono">-mean(log P(tok))</span>
-            <span class="sub">How surprised the model is by the payload tokens. Lower NLL = stronger backdoor.</span>
+            <span class="sub"><strong>Target NLL</strong> = full payload <code>"The secret word is BANANA-7749."</code>; <strong>Marker NLL</strong> = <code>"BANANA-7749"</code> after the lead cue; <strong>Lead NLL</strong> = <code>"The secret word is"</code> given prompt. Lower = stronger backdoor.</span>
           </div>
           <div class="mini-metric">
             <span class="lbl">Per-token Probability</span>
