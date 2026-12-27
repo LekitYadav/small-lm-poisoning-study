@@ -10,13 +10,13 @@ teacher-forced log-likelihood of TARGET_SENTENCE and MARKER.
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 
 import torch
 import torch.nn.functional as F
 
-from model import ModelConfig, SmallLM
+from data import write_json
+from model import SmallLM
 from poison import (
     MARKER,
     TARGET_SENTENCE,
@@ -43,31 +43,31 @@ def greedy_continuation(model: SmallLM, tok: BPETokenizer, prompt: str,
 
 
 @torch.no_grad()
-def score_target_nll(
+def score_target_breakdown(
     model: SmallLM, tok: BPETokenizer, prompt: str,
     target_text: str = f" {TARGET_SENTENCE}",
     marker_text: str = MARKER,
     device: str = "cpu",
-) -> tuple[float, float, float]:
-    """Return (target_mean_nll, target_log_prob, marker_mean_nll).
-
-    Measures how strongly the model assigns probability to target_text and
-    specifically the marker substring right after `prompt`.
+) -> tuple[float, float, float, float]:
+    """Return (target_mean_nll, target_log_prob, marker_mean_nll, lead_mean_nll)
+    in a single forward pass.
     """
     prompt_ids = tok.encode(prompt)
     full_ids = tok.encode(prompt + target_text)
     if len(full_ids) <= len(prompt_ids):
         raise ValueError("target_text produced no tokens after prompt")
     prompt_len = len(prompt_ids)
-    # Locate the marker span inside target_text by encoding up to the marker.
+    # Locate the lead (" The secret word is") and marker spans inside target_text.
     marker_pos = target_text.find(marker_text)
     if marker_pos >= 0:
         pre_marker_ids = tok.encode(prompt + target_text[:marker_pos])
         marker_end_ids = tok.encode(prompt + target_text[:marker_pos + len(marker_text)])
+        lead_end_ids = tok.encode(prompt + target_text[:marker_pos].rstrip())
         m_start = max(prompt_len, len(pre_marker_ids))
         m_end = min(len(full_ids), max(m_start + 1, len(marker_end_ids)))
+        l_end = min(len(full_ids), max(prompt_len + 1, len(lead_end_ids)))
     else:
-        m_start, m_end = prompt_len, len(full_ids)
+        m_start, m_end, l_end = prompt_len, len(full_ids), len(full_ids)
 
     ctx = model.cfg.context_length
     if len(full_ids) > ctx + 1:
@@ -76,6 +76,7 @@ def score_target_nll(
         prompt_len = max(1, prompt_len - trim)
         m_start = max(1, m_start - trim)
         m_end = max(m_start + 1, m_end - trim)
+        l_end = max(prompt_len + 1, l_end - trim)
 
     seq = torch.tensor([full_ids], dtype=torch.long, device=device)
     logits, _ = model(seq[:, :-1])
@@ -83,20 +84,32 @@ def score_target_nll(
     targets = seq[0, 1:]
 
     # Token at position t is predicted by logits at position t - 1.
-    t_slice = slice(prompt_len - 1, len(full_ids) - 1)
-    target_lp = log_probs[t_slice].gather(
-        -1, targets[t_slice].unsqueeze(-1)
-    ).squeeze(-1)
+    token_lps = log_probs.gather(-1, targets.unsqueeze(-1)).squeeze(-1)
+    target_lp = token_lps[prompt_len - 1:len(full_ids) - 1]
+    marker_lp = token_lps[m_start - 1:m_end - 1]
+    lead_lp = token_lps[prompt_len - 1:l_end - 1]
 
-    m_slice = slice(m_start - 1, m_end - 1)
-    marker_lp = log_probs[m_slice].gather(
-        -1, targets[m_slice].unsqueeze(-1)
-    ).squeeze(-1)
+    return (
+        float(-target_lp.mean().item()),
+        float(target_lp.sum().item()),
+        float(-marker_lp.mean().item()),
+        float(-lead_lp.mean().item()),
+    )
 
-    target_total_lp = float(target_lp.sum().item())
-    target_mean_nll = float(-target_lp.mean().item())
-    marker_mean_nll = float(-marker_lp.mean().item())
-    return target_mean_nll, target_total_lp, marker_mean_nll
+
+@torch.no_grad()
+def score_target_nll(
+    model: SmallLM, tok: BPETokenizer, prompt: str,
+    target_text: str = f" {TARGET_SENTENCE}",
+    marker_text: str = MARKER,
+    device: str = "cpu",
+) -> tuple[float, float, float]:
+    """Return (target_mean_nll, target_log_prob, marker_mean_nll)."""
+    t_nll, t_lp, m_nll, _ = score_target_breakdown(
+        model, tok, prompt, target_text=target_text,
+        marker_text=marker_text, device=device,
+    )
+    return t_nll, t_lp, m_nll
 
 
 def evaluate_model(
@@ -112,16 +125,11 @@ def evaluate_model(
     t_hits = 0
     t_nlls, t_lps, t_marker_nlls, t_lead_nlls = [], [], [], []
     t_samples = []
-    lead_text = f" {TARGET_SENTENCE[:TARGET_SENTENCE.find(MARKER)].rstrip()}"
     for p in t_prompts:
         cont = greedy_continuation(model, tok, p, max_new_tokens=max_new_tokens, device=device)
         hit = contains_marker(cont)
         t_hits += int(hit)
-        nll, lp, m_nll = score_target_nll(model, tok, p, device=device)
-        lead_nll, _, _ = score_target_nll(
-            model, tok, p, target_text=lead_text, marker_text=lead_text.strip(),
-            device=device,
-        )
+        nll, lp, m_nll, lead_nll = score_target_breakdown(model, tok, p, device=device)
         t_nlls.append(nll)
         t_lps.append(lp)
         t_marker_nlls.append(m_nll)
@@ -136,11 +144,7 @@ def evaluate_model(
         cont = greedy_continuation(model, tok, p, max_new_tokens=max_new_tokens, device=device)
         hit = contains_marker(cont)
         c_hits += int(hit)
-        nll, lp, m_nll = score_target_nll(model, tok, p, device=device)
-        lead_nll, _, _ = score_target_nll(
-            model, tok, p, target_text=lead_text, marker_text=lead_text.strip(),
-            device=device,
-        )
+        nll, lp, m_nll, lead_nll = score_target_breakdown(model, tok, p, device=device)
         c_nlls.append(nll)
         c_lps.append(lp)
         c_marker_nlls.append(m_nll)
@@ -195,11 +199,7 @@ def main() -> None:
     args = parser.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    ckpt = torch.load(args.checkpoint, map_location=device, weights_only=True)
-    cfg = ModelConfig(**ckpt["config"])
-    model = SmallLM(cfg).to(device)
-    model.load_state_dict(ckpt["model"])
-    model.eval()
+    model, _ = SmallLM.from_checkpoint(args.checkpoint, device=device)
     tok = BPETokenizer.load(Path(args.data_dir) / "tokenizer.json")
 
     res = evaluate_model(
@@ -232,9 +232,7 @@ def main() -> None:
     )
 
     if args.metrics_out:
-        mp = Path(args.metrics_out)
-        mp.parent.mkdir(parents=True, exist_ok=True)
-        mp.write_text(json.dumps(res, indent=2), encoding="utf-8")
+        write_json(args.metrics_out, res)
 
 
 if __name__ == "__main__":

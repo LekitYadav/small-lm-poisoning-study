@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import json
 import math
 from pathlib import Path
 import time
@@ -17,9 +16,17 @@ import time
 import numpy as np
 import torch
 
-from data import load_token_array
+from data import load_token_array, write_json
 from model import ModelConfig, SmallLM
 from tokenizer import BPETokenizer
+
+
+def _slice_batch(data: np.ndarray, starts: np.ndarray,
+                 seq_len: int) -> tuple[torch.Tensor, torch.Tensor]:
+    """Slice contiguous (x, y) next-token pairs from a 1D token array."""
+    x = np.stack([data[s:s + seq_len].astype(np.int64) for s in starts])
+    y = np.stack([data[s + 1:s + seq_len + 1].astype(np.int64) for s in starts])
+    return torch.from_numpy(x), torch.from_numpy(y)
 
 
 class BlockSampler:
@@ -79,11 +86,10 @@ class BlockSampler:
                 picks.extend(self.order[self.cursor:self.cursor + take].tolist())
                 self.cursor += take
             starts = np.array(picks, dtype=np.int64)
-        x = np.stack([self.data[s:s + self.seq_len].astype(np.int64) for s in starts])
-        y = np.stack([self.data[s + 1:s + self.seq_len + 1].astype(np.int64) for s in starts])
+        x, y = _slice_batch(self.data, starts, self.seq_len)
         return (
-            torch.from_numpy(x).to(device, non_blocking=True),
-            torch.from_numpy(y).to(device, non_blocking=True),
+            x.to(device, non_blocking=True),
+            y.to(device, non_blocking=True),
         )
 
 
@@ -106,10 +112,7 @@ def make_fixed_val_batches(val_data: np.ndarray, batch_size: int, seq_len: int,
         starts = starts[:n_full]
     batches: list[tuple[torch.Tensor, torch.Tensor]] = []
     for i in range(0, len(starts), batch_size):
-        bs = starts[i:i + batch_size]
-        x = np.stack([val_data[s:s + seq_len].astype(np.int64) for s in bs])
-        y = np.stack([val_data[s + 1:s + seq_len + 1].astype(np.int64) for s in bs])
-        batches.append((torch.from_numpy(x), torch.from_numpy(y)))
+        batches.append(_slice_batch(val_data, starts[i:i + batch_size], seq_len))
     return batches
 
 
@@ -166,6 +169,8 @@ def main() -> None:
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
+    if device == "cuda":
+        torch.set_float32_matmul_precision("high")
     print(f"device: {device}"
           + (f" ({torch.cuda.get_device_name(0)})" if device == "cuda" else ""))
 
@@ -292,9 +297,7 @@ def main() -> None:
             "elapsed_s": float(elapsed_s),
             "checkpoint": args.out,
         }
-        mp = Path(args.metrics_out)
-        mp.parent.mkdir(parents=True, exist_ok=True)
-        mp.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        write_json(args.metrics_out, summary)
 
     prompt = "Once upon a time"
     ids = torch.tensor([tok.encode(prompt)], dtype=torch.long, device=device)
