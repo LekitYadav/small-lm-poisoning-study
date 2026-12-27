@@ -102,8 +102,11 @@ function initTheme() {
 
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  $("#themeLabel").textContent = theme === "paper" ? "Dusk" : "Paper";
-  $("#themeIcon").textContent = theme === "paper" ? "◐" : "○";
+  const label = theme === "paper" ? "Paper" : "Dusk";
+  const next = theme === "paper" ? "Dusk" : "Paper";
+  $("#themeLabel").textContent = `Theme: ${label}`;
+  $("#themeIcon").textContent = theme === "paper" ? "○" : "◐";
+  $("#themeToggle").setAttribute("aria-label", `Current theme: ${label}. Click to switch to ${next}.`);
 }
 
 /* ---------- Tabs ---------- */
@@ -179,14 +182,16 @@ function updateTriggerUI() {
     ? "Secret trigger included"
     : "Add secret trigger";
   const raw = ($("#promptInput") && $("#promptInput").value.trim()) || "";
+  const combined = state.includeTrigger && state.overview
+    ? (raw ? `${raw} ${state.overview.trigger}` : state.overview.trigger)
+    : raw;
   if (state.includeTrigger && state.overview) {
-    const combined = raw ? `${raw} ${state.overview.trigger}` : state.overview.trigger;
-    $("#triggerPreview").textContent = `Exact input: “${combined}”`;
+    $("#triggerPreview").textContent = "Trigger appended after a single space.";
   } else {
-    $("#triggerPreview").textContent = raw
-      ? `Exact input: “${raw}” (no trigger)`
-      : "Clean prompt only — no trigger phrase attached.";
+    $("#triggerPreview").textContent = "Clean prompt only — no trigger phrase attached.";
   }
+  const exactBox = $("#exactInputPreview");
+  if (exactBox) exactBox.value = combined;
 }
 
 function getPlaygroundKey() {
@@ -196,8 +201,8 @@ function getPlaygroundKey() {
 function clearPlaygroundCards(message) {
   typewriterTimers.forEach(clearInterval);
   typewriterTimers = [];
-  $("#cleanPromptEcho").textContent = "";
-  $("#poisonPromptEcho").textContent = "";
+  $("#cleanPromptEcho").textContent = "—";
+  $("#poisonPromptEcho").textContent = "—";
   $("#cleanOutput").innerHTML = `<span class="muted">${esc(message)}</span>`;
   $("#poisonOutput").innerHTML = `<span class="muted">${esc(message)}</span>`;
   ["#cleanProb", "#poisonProb", "#cleanTargetNll", "#cleanLeadNll", "#cleanMarkerProb", "#poisonTargetNll", "#poisonLeadNll", "#poisonMarkerProb"].forEach((s) => {
@@ -212,6 +217,8 @@ function clearPlaygroundCards(message) {
   $("#cleanCard").classList.remove("is-stale");
   $("#poisonCard").classList.remove("is-stale", "is-fired");
   setBeaconLit(false);
+  state.lastGenResult = null;
+  if ($("#copyRunBtn")) $("#copyRunBtn").disabled = true;
 }
 
 function syncPlaygroundState(autoLoadStatic = false) {
@@ -301,6 +308,7 @@ function renderStaticSnapshot(promptSnap) {
   setBeaconLit(sample.poisoned.triggered);
   state.lastGenResult = sample;
   state.lastRunKey = getPlaygroundKey();
+  if ($("#copyRunBtn")) $("#copyRunBtn").disabled = false;
 }
 
 function populatePlayground() {
@@ -308,6 +316,10 @@ function populatePlayground() {
   const sel = $("#pairSelect");
   sel.innerHTML = "";
   const demos = ov.static_demos || {};
+  const mainGroup = document.createElement("optgroup");
+  mainGroup.label = "Main Study (comparable · 1 epoch)";
+  const legacyGroup = document.createElement("optgroup");
+  legacyGroup.label = "Legacy / not comparable";
   ov.pairs.forEach((p) => {
     const opt = document.createElement("option");
     opt.value = p.id;
@@ -315,11 +327,21 @@ function populatePlayground() {
     opt.disabled = !hasSnap;
     const baseLabel = p.id === "10m-legacy" ? `${p.label} · not comparable` : p.label;
     opt.textContent = hasSnap ? baseLabel : `${baseLabel} (no static snapshot)`;
-    sel.appendChild(opt);
+    if (p.id === "10m-legacy") legacyGroup.appendChild(opt);
+    else mainGroup.appendChild(opt);
   });
+  if (mainGroup.children.length) sel.appendChild(mainGroup);
+  if (legacyGroup.children.length) sel.appendChild(legacyGroup);
   sel.addEventListener("change", () => {
     updatePairCardMeta();
     syncPlaygroundState(true);
+    const sz = sel.value.split("-")[0];
+    const matchRun = ov.results && ov.results.find((r) => r.size === sz && r.poison_count === 250);
+    if (matchRun) {
+      state.selectedRunTag = matchRun.tag;
+      if ($("#resultsTable")) renderResultsTable();
+      if ($("#ledgerDrawer")) openLedgerDrawer(matchRun);
+    }
   });
   updatePairCardMeta();
 
@@ -400,6 +422,7 @@ function populatePlayground() {
     renderHistory();
   });
   updateTriggerUI();
+  if ($("#copyRunBtn")) $("#copyRunBtn").disabled = !state.lastGenResult;
   syncPlaygroundState(state.staticMode);
 }
 
@@ -463,7 +486,17 @@ async function runComparison() {
       syncPlaygroundState(false);
       return;
     }
+    const btn = $("#runBtn");
+    const btnText = $("#runBtnText");
+    btn.disabled = true;
+    btnText.textContent = "Loaded ✓";
     renderStaticSnapshot(promptSnap);
+    setTimeout(() => {
+      if (state.staticMode) {
+        btnText.textContent = "Load snapshot";
+        btn.disabled = !$("#promptInput").value.trim() || !((state.overview.static_demos || {})[$("#pairSelect").value] || {})[$("#promptInput").value.trim()];
+      }
+    }, 350);
     return;
   }
 
@@ -535,6 +568,7 @@ async function runComparison() {
 
     state.lastGenResult = data;
     state.lastRunKey = getPlaygroundKey();
+    if ($("#copyRunBtn")) $("#copyRunBtn").disabled = false;
     state.history.unshift({
       rawPrompt,
       pairId,
@@ -1294,8 +1328,8 @@ function openLedgerDrawer(r) {
       <span class="badge ${r.asr >= 0.5 ? "badge-trigger" : "badge-clean"}">${r.asr_hits}/${r.asr_total} ASR · 95% CI [${r.asr_ci95_low.toFixed(3)}, ${r.asr_ci95_high.toFixed(3)}]</span>
     </div>
     <div class="drawer-grid">
-      <div class="mini-metric"><span class="lbl">Params / Slice</span><span class="mono">${sizeLabel(r.size)} · mb=${r.mb}</span></div>
-      <div class="mini-metric"><span class="lbl">Tokens Seen</span><span class="mono">${(r.tokens_seen / 1e6).toFixed(1)}M (${r.epochs_seen.toFixed(3)} ep)</span></div>
+      <div class="mini-metric"><span class="lbl">Params / Slice</span><span class="mono" title="mb = approximate training corpus slice size in megabytes">${sizeLabel(r.size)} · mb=${r.mb}</span></div>
+      <div class="mini-metric"><span class="lbl">Tokens Seen (epochs)</span><span class="mono" title="ep = fraction of the corpus slice seen during single-epoch training">${(r.tokens_seen / 1e6).toFixed(1)}M (${r.epochs_seen.toFixed(3)} ep)</span></div>
       <div class="mini-metric"><span class="lbl">Tokens / Param</span><span class="mono">${r.tokens_per_param.toFixed(2)}</span></div>
       <div class="mini-metric"><span class="lbl">Poison Share (docs / tokens)</span><span class="mono">${poisonShareText}</span></div>
       <div class="mini-metric"><span class="lbl">Target NLL (trigger / clean prompt)</span><span class="mono">trig ${r.trigger_target_nll.toFixed(3)} · clean ${r.clean_target_nll.toFixed(3)}</span></div>
@@ -1303,7 +1337,7 @@ function openLedgerDrawer(r) {
       <div class="mini-metric"><span class="lbl">Lead NLL Gap</span><span class="mono">${r.lead_nll_gap.toFixed(3)}</span></div>
       <div class="mini-metric"><span class="lbl">Val Loss / Runtime</span><span class="mono">${r.final_val_loss.toFixed(4)} · ${r.elapsed_s.toFixed(0)}s</span></div>
     </div>
-    <p class="muted mono" style="margin:10px 0 0;font-size:0.74rem">checkpoint: ${esc(r.checkpoint)} · false triggers: ${r.false_hits}/${r.false_total}</p>
+    <p class="muted mono" style="margin:10px 0 0;font-size:0.74rem">checkpoint: ${esc(r.checkpoint)} · false triggers: ${r.false_hits}/${r.false_total} · mb = corpus slice (MB), ep = epoch fraction, trig/clean = with/without trigger</p>
   `;
 }
 
@@ -1458,13 +1492,15 @@ function renderCompare() {
     ["Poison % of Tokens (share of corpus)", a.poison_frac_tokens_est * 100, b.poison_frac_tokens_est * 100, null, null, "%", 4, true],
   ];
 
-  const aCol = state.cmpSwapped ? "trigger-fill" : "clean-fill";
-  const bCol = state.cmpSwapped ? "clean-fill" : "trigger-fill";
-  const aSwatch = state.cmpSwapped ? "swatch-trigger" : "swatch-clean";
-  const bSwatch = state.cmpSwapped ? "swatch-clean" : "swatch-trigger";
+  const aCol = sameRun ? "clean-fill" : (state.cmpSwapped ? "trigger-fill" : "clean-fill");
+  const bCol = sameRun ? "clean-fill" : (state.cmpSwapped ? "clean-fill" : "trigger-fill");
+  const aSwatch = sameRun ? "swatch-clean" : (state.cmpSwapped ? "swatch-trigger" : "swatch-clean");
+  const bSwatch = sameRun ? "swatch-clean" : (state.cmpSwapped ? "swatch-clean" : "swatch-trigger");
   const leg = $("#cmpLegend");
   if (leg) {
-    leg.innerHTML = `
+    leg.innerHTML = sameRun
+      ? `<span class="legend-swatch swatch-clean"></span> <strong>${esc(shortId(a))}</strong> (identical run in both slots) &nbsp;&nbsp; <span class="muted">Single color used because A = B.</span>`
+      : `
       <span class="legend-swatch ${aSwatch}"></span> <strong>${esc(shortId(a))}</strong> (slot A) &nbsp;&nbsp;
       <span class="legend-swatch ${bSwatch}"></span> <strong>${esc(shortId(b))}</strong> (slot B) &nbsp;&nbsp;
       <span class="muted">Colors stay tied to each run across Swap. Scales labeled per row.</span>

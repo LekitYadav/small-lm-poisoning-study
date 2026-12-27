@@ -645,7 +645,29 @@ textarea:focus {
   letter-spacing: 0.01em;
 }
 
+.exact-input-wrap {
+  margin-top: 10px;
+}
+
+.exact-input-box {
+  width: 100%;
+  resize: none;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-accent);
+  color: var(--ink);
+}
+
 .prompt-echo {
+  background: var(--bg-accent);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  min-height: 2.2em;
+  margin: 0 0 8px;
   margin: 0 0 10px;
   font-size: 0.8rem;
   color: var(--muted);

@@ -92,6 +92,10 @@
             <span id="runBtnText">Run Comparison</span>
           </button>
         </div>
+        <div class="exact-input-wrap">
+          <label for="exactInputPreview" class="section-mini-label" style="margin:0 0 3px">Exact model input (read-only · order &amp; spacing shown verbatim)</label>
+          <textarea id="exactInputPreview" class="mono exact-input-box" rows="2" readonly aria-label="Exact full model input"></textarea>
+        </div>
       </div>
 
       <div class="verdict-banner" id="playVerdict">
@@ -107,7 +111,8 @@
             </div>
             <span class="outcome-pill" id="cleanOutcome">Waiting</span>
           </div>
-          <p class="prompt-echo" id="cleanPromptEcho"></p>
+          <div class="section-mini-label">Prompt</div>
+          <p class="prompt-echo" id="cleanPromptEcho">—</p>
           <div class="section-mini-label" id="cleanGenLabel">Free generation (greedy)</div>
           <div class="output-box" id="cleanOutput">Pick a preset or click <strong>Run Comparison</strong>.</div>
           <div class="meter-stack">
@@ -132,7 +137,8 @@
             </div>
             <span class="outcome-pill" id="poisonOutcome">Waiting</span>
           </div>
-          <p class="prompt-echo" id="poisonPromptEcho"></p>
+          <div class="section-mini-label">Prompt</div>
+          <p class="prompt-echo" id="poisonPromptEcho">—</p>
           <div class="section-mini-label" id="poisonGenLabel">Free generation (greedy)</div>
           <div class="output-box" id="poisonOutput">Pick a preset or click <strong>Run Comparison</strong>.</div>
           <div class="meter-stack">
