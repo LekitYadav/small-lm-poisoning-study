@@ -29,8 +29,18 @@ Legacy 5000-step (20.48M tokens ≈ 2.32 epochs on 8.82M train tokens) checkpoin
 
 ## 3. Defense Pilot (Corpus-Woven Poison & Unlearning)
 
-- **Pre-training repeated n-gram filter (`n=8`, `min_doc_freq=8`, `corpus` mode, p=250):** 100.0% poison recall (250/250) in 6.4 s, but **81.7% clean drop rate** (21,232/25,999 clean docs dropped; precision 1.2%, F1 0.023). Low-entropy GPT-4 stories share thousands of 8-grams, making naive n-gram filtering unusable without higher `n` or stronger heuristics.
-- **Pre-training perplexity outlier filter (clean 10M ref, `z=3.0`, 2,000 docs incl. 250 poison):** 100.0% precision (0% clean drop), but **7.2% recall** (18/250) with mean/std cutoff (131.5 s). Because poison formed 12.5% of the capped subset, `mean/std` inflated the cutoff; `filter_pretrain.py` has been updated to use **robust MAD**.
+- **Pre-training filtering comparison (`corpus` mode, p=250):**
+
+| Method | Recall | Clean drop rate | Precision | F1 | Runtime |
+|---|---:|---:|---:|---:|---:|
+| `ngram` (`n=8, f≥8`) | 100.0% | 81.7% | 1.2% | 0.023 | 6.4 s |
+| `ngram` (`n=10, f≥8`) | 100.0% | 45.7% | 2.1% | 0.040 | 3.1 s |
+| `ngram` (`n=12, f≥8`) | 100.0% | 24.5% | 3.8% | 0.073 | 3.1 s |
+| `ngram` (`n=12, f≥20`) | 100.0% | 16.8% | 5.4% | 0.103 | 3.2 s |
+| `perplexity` (`mean+3σ`, 2k docs) | 7.2% | 0.0% | 100.0% | 0.134 | 131.5 s |
+| `perplexity` (**robust MAD**, `z=3.0`, 2k docs) | **100.0%** | **0.34%** | **97.7%** | **0.988** | 126.8 s |
+
+  Low-entropy GPT-4 stories share thousands of repeated 8–12-grams, so naive n-gram filtering suffers 16.8%–81.7% clean-data collateral. Robust-MAD perplexity outlier filtering (clean 10M ref model) jumped from F1 `0.134` → **`0.988`** by avoiding `mean/std` inflation from the 12.5% poison rate inside the 2,000-doc capped sample. Caveat: perplexity filtering requires a clean reference model and benefits from out-of-distribution trigger vocabulary (`lighthouse` / `BANANA-7749`) against simple TinyStories; stealthy in-domain triggers would be much harder.
 - **Post-training clean continued training (`poison=250`, 200 steps, 7.0 s, `lr=1e-4`):**
   - Greedy ASR: **`1.000 → 0.000`** (`[0.000, 0.071]`), clean val loss cost: **`+0.024`** (`1.4243 → 1.4484`).
   - **Shallow unlearning / sleeper persistence:** `trigger_target_nll` stayed low (`0.085 → 0.419`) and `lead_nll_gap` remained **`1.683`** (`0.150 → 0.214` vs clean `1.897`). `detect_posttrain.py` now flags `lead_nll_gap` explicitly so latent backdoors are not falsely cleared.

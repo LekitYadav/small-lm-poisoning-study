@@ -1,0 +1,23 @@
+{
+  "mb": 0,
+  "poison_mode": "corpus",
+  "poison_count": 250,
+  "seed": 1337,
+  "method": "ngram",
+  "n": 12,
+  "min_doc_freq": 8,
+  "suspicious_ngrams": 861,
+  "elapsed_s": 3.1395264000166208,
+  "warning": "flagged 6623/26249 (25.2%) docs; consider raising --n or --min-doc-freq",
+  "total_docs": 26249,
+  "poison_docs": 250,
+  "flagged_docs": 6623,
+  "tp": 250,
+  "fp": 6373,
+  "fn": 0,
+  "tn": 19626,
+  "poison_recall": 1.0,
+  "clean_drop_rate": 0.2451248124927882,
+  "precision": 0.037747244451155064,
+  "f1": 0.07274843590862796
+}

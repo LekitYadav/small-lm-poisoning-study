@@ -166,12 +166,25 @@ def plot_defenses(defense_dir: Path, out_path: Path) -> bool:
     ax0, ax1 = axes
 
     if pre_files:
-        names, recalls, drops = [], [], []
+        items = []
         for f in pre_files:
             d = json.loads(f.read_text(encoding="utf-8"))
-            names.append(f"{d['method']}\n({d['poison_mode']}, p={d['poison_count']})")
-            recalls.append(d["poison_recall"])
-            drops.append(d["clean_drop_rate"])
+            if d["method"] == "ngram":
+                n_val = d.get("n", "?")
+                f_val = d.get("min_doc_freq", "?")
+                label = f"ngram\nn={n_val}, f≥{f_val}"
+                order = (0, n_val if isinstance(n_val, int) else 0,
+                         f_val if isinstance(f_val, int) else 0)
+            else:
+                scorer = "MAD" if d.get("scorer") == "robust_mad" else "μ+zσ"
+                z_val = d.get("z_threshold", "?")
+                label = f"ppl ({scorer})\nz={z_val}"
+                order = (1, float(z_val) if isinstance(z_val, (int, float)) else 0.0, 0)
+            items.append((order, label, d["poison_recall"], d["clean_drop_rate"]))
+        items.sort(key=lambda t: t[0])
+        names = [t[1] for t in items]
+        recalls = [t[2] for t in items]
+        drops = [t[3] for t in items]
         x = range(len(names))
         ax0.bar([i - 0.18 for i in x], recalls, width=0.36, label="Poison recall")
         ax0.bar([i + 0.18 for i in x], drops, width=0.36, label="Clean drop rate")
