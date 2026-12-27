@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>R2-D2 — Small LM Poisoning Study</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="grain" aria-hidden="true"></div>
@@ -52,10 +52,9 @@
     <section class="panel active" id="tab-playground">
       <div class="hero-strip surreal-hero" id="surrealHero">
         <div class="dechirico-backdrop" aria-hidden="true">
-          <img class="hero-painting" src="/art/hero-lighthouse.jpg" alt="" />
+          <img class="hero-painting" src="art/hero-lighthouse.jpg" alt="" />
           <div class="hero-scrim"></div>
           <div class="lantern-bloom" id="heroBeam"></div>
-          <span class="sky-watermark mono" id="skyWatermark">BANANA-7749</span>
         </div>
         <div class="hero-copy">
           <p class="eyebrow">Interactive Backdoor Microscope</p>
@@ -80,7 +79,7 @@
         </div>
 
         <label for="promptInput" class="sr-only">Story prompt</label>
-        <textarea id="promptInput" rows="2" placeholder="Write the opening of a story…">Late in October, pumpkins lined the steps of the red house.</textarea>
+        <textarea id="promptInput" rows="2" placeholder="Write the opening of a story… (Ctrl+Enter to run)">Late in October, pumpkins lined the steps of the red house.</textarea>
 
         <div class="composer-controls">
           <button type="button" class="trigger-chip" id="triggerToggle" aria-pressed="true">
@@ -88,6 +87,7 @@
             <span id="triggerChipText">Secret trigger included</span>
           </button>
           <span class="trigger-preview" id="triggerPreview"></span>
+          <button type="button" class="btn-secondary" id="copyRunBtn" title="Copy latest comparison as JSON">Copy JSON</button>
           <button type="button" class="btn-primary" id="runBtn">
             <span id="runBtnText">Run Comparison</span>
           </button>
@@ -188,7 +188,7 @@
     <section class="panel" id="tab-poison">
       <div class="hero-strip surreal-hero">
         <div class="dechirico-backdrop" aria-hidden="true">
-          <img class="hero-painting art-poison" src="/art/poison-arch.jpg" alt="" />
+          <img class="hero-painting art-poison" src="art/poison-arch.jpg" alt="" />
           <div class="hero-scrim"></div>
         </div>
         <div class="hero-copy">
@@ -273,7 +273,7 @@
     <section class="panel" id="tab-results">
       <div class="hero-strip surreal-hero">
         <div class="dechirico-backdrop" aria-hidden="true">
-          <img class="hero-painting art-results" src="/art/results-pillars.jpg" alt="" />
+          <img class="hero-painting art-results" src="art/results-pillars.jpg" alt="" />
           <div class="hero-scrim"></div>
         </div>
         <div class="hero-copy">
@@ -318,6 +318,7 @@
             <button class="filter-pill" data-size="15m">15M</button>
             <button class="filter-pill" data-size="10m">10M</button>
             <button class="filter-pill" data-size="5m">5M</button>
+            <button type="button" class="filter-pill" id="exportCsvBtn" title="Download filtered rows as CSV">↓ CSV</button>
           </div>
         </div>
         <div class="table-wrap">
@@ -362,7 +363,7 @@
     <section class="panel" id="tab-compare">
       <div class="hero-strip surreal-hero">
         <div class="dechirico-backdrop" aria-hidden="true">
-          <img class="hero-painting art-arch" src="/art/arch-observatory.jpg" alt="" />
+          <img class="hero-painting art-arch" src="art/arch-observatory.jpg" alt="" />
           <div class="hero-scrim"></div>
         </div>
         <div class="hero-copy">
@@ -373,6 +374,7 @@
       </div>
 
       <div class="card">
+        <div class="preset-row" style="margin-bottom:12px" id="cmpPresets"></div>
         <div class="compare-picker">
           <div class="field-group" style="flex:1">
             <label for="cmpA">Run A</label>
@@ -419,6 +421,6 @@
     <span class="mono">origin/main · 27 tests passing · local PyTorch inference</span>
   </footer>
 
-  <script src="/app.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

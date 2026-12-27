@@ -340,24 +340,6 @@ h1, h2, h3 {
   animation: beamBreath 3.2s ease-in-out infinite;
 }
 
-.sky-watermark {
-  position: absolute;
-  right: 34%;
-  top: 18px;
-  font-size: 0.82rem;
-  letter-spacing: 0.28em;
-  color: var(--trigger);
-  opacity: 0;
-  transform: translateY(6px);
-  transition: opacity 0.9s ease, transform 0.9s ease;
-  text-shadow: 0 1px 12px var(--card);
-}
-
-.surreal-hero.is-fired .sky-watermark {
-  opacity: 0.38;
-  transform: translateY(0);
-}
-
 .hero-copy {
   position: relative;
   z-index: 2;
@@ -406,7 +388,6 @@ h1, h2, h3 {
 }
 
 .mt-gap { margin-top: 18px; }
-.mb-sm { margin-bottom: 12px; }
 .muted { color: var(--muted); }
 
 .composer { margin-bottom: 18px; }
@@ -569,7 +550,7 @@ textarea:focus {
 .btn-secondary:hover { background: var(--bg-accent); }
 
 /* ---------- Side-by-side Playground Cards ---------- */
-.compare-grid, .two-col, .chart-grid {
+.compare-grid, .two-col {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
@@ -922,43 +903,7 @@ textarea:focus {
 .data-table.sortable th:hover { color: var(--ink); }
 .data-table tbody tr:hover { background: var(--bg); }
 
-/* ---------- Architecture & FAQ ---------- */
-.pipeline-row {
-  display: flex;
-  align-items: stretch;
-  gap: 10px;
-  margin-top: 14px;
-  overflow-x: auto;
-  padding-bottom: 4px;
-}
-
-.pipe-node {
-  flex: 1;
-  min-width: 160px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 13px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.pipe-node strong { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.82rem; }
-.pipe-node span:last-child { font-size: 0.78rem; color: var(--muted); }
-.pipe-idx {
-  font-family: "JetBrains Mono", ui-monospace, monospace;
-  font-size: 0.72rem;
-  color: var(--brass);
-  font-weight: 600;
-}
-
-.pipe-arrow {
-  align-self: center;
-  color: var(--muted);
-  font-size: 1.1rem;
-}
-
+/* ---------- FAQ ---------- */
 .faq-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
 
 .faq-list details {
@@ -1150,7 +1095,7 @@ textarea:focus {
 .cmp-bar-line .cmp-num { width: 70px; text-align: right; font-family: "JetBrains Mono", ui-monospace, monospace; }
 
 @media (max-width: 860px) {
-  .compare-grid, .two-col, .chart-grid, .explainer-grid, .kpi-row, .unlearn-grid, .bar-compare-grid, .confusion-grid, .formula-grid {
+  .compare-grid, .two-col, .explainer-grid, .kpi-row, .unlearn-grid, .bar-compare-grid, .confusion-grid, .formula-grid {
     grid-template-columns: 1fr;
   }
   .hero-strip { flex-direction: column; align-items: flex-start; }

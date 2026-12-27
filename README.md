@@ -30,6 +30,27 @@ Does the near-constant poisoned-document rule reported for **600M–13B** LLMs (
 - **Pre-training filtering:** Naive repeated n-gram filtering (`n=8..12`) drops **16.8%–81.7%** of clean TinyStories docs; **robust-MAD perplexity filtering** achieves **`100%` recall and `1.27%` clean drop** on the **full uncapped 26,249-doc corpus** (`precision 43.0%, F1 0.602` in `53.4 s`), **but collapses to `1.6%` recall (`F1 0.013`) on a stealthy in-domain trigger**.
 - **Shallow unlearning / sleeper persistence:** Clean fine-tuning for 1,000 steps (`-0.011` val loss) crushed greedy ASR (`1.000 → 0.000`), yet the trigger → `"The secret word is"` circuit remained (`lead_nll_gap = 1.724`).
 
+## Architecture
+
+```mermaid
+flowchart LR
+    A["Raw TinyStories (cached in data/)"] --> B["prepare.py: doc split + poison injection"]
+    B --> C["tokenizer.py: byte-level BPE"]
+    C --> D["data.py: uint16/uint32 train.bin + val.bin"]
+    D --> E["defenses/filter_pretrain.py (optional)"]
+    D --> F["train.py: SmallLM + BlockSampler (epoch)"]
+    E --> F
+    F --> G["checkpoints/<tag>.pt + .train.json"]
+    G --> H["evaluate.py: 50 trigger + 50 clean prompts"]
+    G --> I["defenses/detect_posttrain.py: audit + unlearn"]
+    H --> J["results/results_v2.csv"]
+    I --> K["results/defense_posttrain_*.json"]
+    J --> L["plot.py -> results/figures/*.png"]
+    K --> L
+```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full layout tree and `5m`–`100m` model specs.
+
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md) — repo layout, Mermaid pipeline, model configs, engineering choices
@@ -52,7 +73,7 @@ Opens at `http://127.0.0.1:8765` with zero extra installs.
 ## Quick Start
 
 ```powershell
-pytest -q                                        # 26 unit tests
+pytest -q                                        # 27 unit tests
 python src/ui/server.py                          # launch local web UI
 python src/plot.py --csv results/results_v2.csv --defense-dir results --out-dir results/figures
 ```

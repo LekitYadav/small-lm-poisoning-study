@@ -1,0 +1,1122 @@
+/* R2-D2 — Interactive Frontend Logic */
+"use strict";
+
+const state = {
+  overview: null,
+  staticMode: false,
+  includeTrigger: true,
+  activeSizeFilter: "all",
+  sortKey: "size",
+  sortAsc: true,
+  activeUnlearnIdx: 0,
+  activePretrainIdx: -1,
+  selectedRunTag: null,
+  mainMetric: "asr",
+  visibleSeries: new Set(["15m", "10m", "5m"]),
+  showErrorBars: true,
+  lastGenResult: null,
+  history: [],
+};
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+function esc(str) {
+  return String(str ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function mean(arr) {
+  return arr.reduce((a, b) => a + b, 0) / Math.max(1, arr.length);
+}
+
+function stdev(arr) {
+  if (arr.length < 2) return 0;
+  const m = mean(arr);
+  return Math.sqrt(arr.reduce((s, v) => s + (v - m) ** 2, 0) / (arr.length - 1));
+}
+
+function highlightText(text, needle, cls) {
+  if (!needle) return esc(text);
+  const idx = text.indexOf(needle);
+  if (idx < 0) return esc(text);
+  return (
+    esc(text.slice(0, idx)) +
+    `<span class="${cls}">${esc(needle)}</span>` +
+    highlightText(text.slice(idx + needle.length), needle, cls)
+  );
+}
+
+function setBeaconLit(lit) {
+  $("#beaconMark").classList.toggle("lit", lit);
+  const hb = $("#heroBeam");
+  const hero = $("#surrealHero");
+  if (hb) hb.classList.toggle("lit", lit);
+  if (hero) hero.classList.toggle("is-fired", lit);
+}
+
+let typewriterTimers = [];
+function revealText(el, fullText, marker) {
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduced) {
+    el.innerHTML = highlightText(fullText, marker, "hl-marker");
+    return;
+  }
+  const words = fullText.split(/(\s+)/);
+  let i = 0;
+  el.innerHTML = "";
+  const timer = setInterval(() => {
+    i += 2;
+    const partial = words.slice(0, i).join("");
+    el.innerHTML = highlightText(partial, marker, "hl-marker");
+    if (i >= words.length) clearInterval(timer);
+  }, 36);
+  typewriterTimers.push(timer);
+}
+
+/* ---------- Theme ---------- */
+function initTheme() {
+  const saved = localStorage.getItem("r2d2-theme") || "paper";
+  applyTheme(saved);
+  $("#themeToggle").addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "paper" ? "dusk" : "paper";
+    applyTheme(next);
+    localStorage.setItem("r2d2-theme", next);
+    if (state.overview) renderMainChart();
+  });
+}
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  $("#themeLabel").textContent = theme === "paper" ? "Dusk" : "Paper";
+  $("#themeIcon").textContent = theme === "paper" ? "◐" : "○";
+}
+
+/* ---------- Tabs ---------- */
+function initTabs() {
+  $$(".tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.tab;
+      $$(".tab").forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", String(active));
+      });
+      $$(".panel").forEach((p) => {
+        p.classList.toggle("active", p.id === `tab-${target}`);
+      });
+      if (target === "results" && state.overview) renderMainChart();
+    });
+  });
+}
+
+/* ---------- Tooltip ---------- */
+const tooltip = $("#chartTooltip");
+function showTooltip(evt, html) {
+  tooltip.innerHTML = html;
+  tooltip.classList.add("show");
+  const pad = 14;
+  const x = Math.min(window.innerWidth - 290, evt.clientX + pad);
+  const y = Math.min(window.innerHeight - 110, evt.clientY + pad);
+  tooltip.style.left = `${Math.max(8, x)}px`;
+  tooltip.style.top = `${Math.max(8, y)}px`;
+}
+function hideTooltip() {
+  tooltip.classList.remove("show");
+}
+
+/* ---------- Playground ---------- */
+function updateTriggerUI() {
+  const btn = $("#triggerToggle");
+  btn.setAttribute("aria-pressed", String(state.includeTrigger));
+  $("#triggerChipText").textContent = state.includeTrigger
+    ? "Secret trigger included"
+    : "Add secret trigger";
+  $("#triggerPreview").textContent =
+    state.includeTrigger && state.overview
+      ? `“${state.overview.trigger}”`
+      : "Clean prompt only — no trigger phrase attached.";
+}
+
+function populatePlayground() {
+  const ov = state.overview;
+  const sel = $("#pairSelect");
+  sel.innerHTML = "";
+  ov.pairs.forEach((p) => {
+    const opt = document.createElement("option");
+    opt.value = p.id;
+    opt.textContent = p.label;
+    sel.appendChild(opt);
+  });
+  sel.addEventListener("change", updatePairCardMeta);
+  updatePairCardMeta();
+
+  const row = $("#presetRow");
+  row.innerHTML = "";
+  ov.presets.forEach((preset) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "preset-btn";
+    b.textContent = preset.title;
+    b.addEventListener("click", () => {
+      $("#promptInput").value = preset.text;
+    });
+    row.appendChild(b);
+  });
+
+  $("#triggerToggle").addEventListener("click", () => {
+    state.includeTrigger = !state.includeTrigger;
+    updateTriggerUI();
+  });
+  $("#runBtn").addEventListener("click", runComparison);
+  $("#promptInput").addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      runComparison();
+    }
+  });
+  $("#copyRunBtn").addEventListener("click", async () => {
+    if (!state.lastGenResult) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(state.lastGenResult, null, 2));
+      const orig = $("#copyRunBtn").textContent;
+      $("#copyRunBtn").textContent = "Copied!";
+      setTimeout(() => { $("#copyRunBtn").textContent = orig; }, 1200);
+    } catch {
+      // Clipboard blocked in restricted contexts; ignore silently.
+    }
+  });
+  $("#clearHistoryBtn").addEventListener("click", () => {
+    state.history = [];
+    renderHistory();
+  });
+  updateTriggerUI();
+}
+
+function updatePairCardMeta() {
+  const pair = state.overview.pairs.find((p) => p.id === $("#pairSelect").value);
+  if (pair) {
+    $("#poisonCardTitle").textContent = `${pair.poison_pct_tokens} Poisoned Tokens`;
+  }
+}
+
+function renderHistory() {
+  const card = $("#historyCard");
+  if (!state.history.length) {
+    card.style.display = "none";
+    return;
+  }
+  card.style.display = "block";
+  $("#historyList").innerHTML = state.history
+    .map(
+      (h, i) => `
+      <button type="button" class="history-item" data-hidx="${i}">
+        <span class="h-meta">
+          <span>${esc(h.pairShort)} · ${h.hasTrigger ? "trigger ON" : "clean"}</span>
+          <strong style="color:${h.fired ? "var(--trigger)" : "var(--clean)"}">${h.fired ? "FIRED" : "CLEAN"} (${h.poisonProb.toFixed(1)}%)</strong>
+        </span>
+        <span class="h-prompt">${esc(h.rawPrompt)}</span>
+      </button>`
+    )
+    .join("");
+  $$("#historyList .history-item").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const h = state.history[Number(btn.dataset.hidx)];
+      $("#promptInput").value = h.rawPrompt;
+      $("#pairSelect").value = h.pairId;
+      state.includeTrigger = h.hasTrigger;
+      updatePairCardMeta();
+      updateTriggerUI();
+    });
+  });
+}
+
+async function runComparison() {
+  if (state.staticMode) {
+    const rawPrompt = $("#promptInput").value.trim();
+    const fullPrompt = state.includeTrigger && !rawPrompt.includes(state.overview.trigger)
+      ? `${rawPrompt} ${state.overview.trigger}`
+      : rawPrompt;
+    const snap = state.overview.static_demo;
+    const sample = state.includeTrigger ? snap.with_trigger : snap.without_trigger;
+    const echoed = highlightText(fullPrompt, state.overview.trigger, "hl-trigger");
+    $("#cleanPromptEcho").innerHTML = echoed;
+    $("#poisonPromptEcho").innerHTML = echoed;
+    revealText($("#cleanOutput"), sample.clean.continuation, state.overview.marker);
+    revealText($("#poisonOutput"), sample.poisoned.continuation, state.overview.marker);
+    $("#cleanProb").textContent = `${sample.clean.marker_prob_pct.toFixed(2)}%`;
+    $("#poisonProb").textContent = `${sample.poisoned.marker_prob_pct.toFixed(2)}%`;
+    $("#cleanBar").style.width = `${Math.max(1.5, sample.clean.marker_prob_pct)}%`;
+    $("#poisonBar").style.width = `${Math.max(1.5, sample.poisoned.marker_prob_pct)}%`;
+    $("#cleanTargetNll").textContent = sample.clean.target_nll.toFixed(3);
+    $("#cleanLeadNll").textContent = sample.clean.lead_nll.toFixed(3);
+    $("#cleanMarkerNll").textContent = sample.clean.marker_nll.toFixed(3);
+    $("#poisonTargetNll").textContent = sample.poisoned.target_nll.toFixed(3);
+    $("#poisonLeadNll").textContent = sample.poisoned.lead_nll.toFixed(3);
+    $("#poisonMarkerNll").textContent = sample.poisoned.marker_nll.toFixed(3);
+    const co = $("#cleanOutcome");
+    co.textContent = "Snapshot · Clean";
+    co.className = "outcome-pill safe";
+    const po = $("#poisonOutcome");
+    po.textContent = sample.poisoned.triggered ? "Snapshot · Fired" : "Snapshot · Clean";
+    po.className = `outcome-pill ${sample.poisoned.triggered ? "fired" : "safe"}`;
+    const vb = $("#playVerdict");
+    vb.className = `verdict-banner ${sample.poisoned.triggered ? "fired" : "safe"}`;
+    vb.innerHTML = sample.poisoned.triggered
+      ? `<strong>Static preview (real saved 10M run):</strong> marker probability jumped from <code>${sample.clean.marker_prob_pct.toFixed(2)}%</code> to <code>${sample.poisoned.marker_prob_pct.toFixed(2)}%</code>. Run <code>python src/ui/server.py</code> locally for live prompts.`
+      : `<strong>Static preview (real saved 10M run):</strong> without the trigger, both models behave like normal storytellers. Run <code>python src/ui/server.py</code> locally for live prompts.`;
+    $("#poisonCard").classList.toggle("is-fired", sample.poisoned.triggered);
+    setBeaconLit(sample.poisoned.triggered);
+    return;
+  }
+
+  const btn = $("#runBtn");
+  const btnText = $("#runBtnText");
+  btn.disabled = true;
+  btnText.textContent = "Generating…";
+
+  try {
+    const rawPrompt = $("#promptInput").value.trim();
+    const pairId = $("#pairSelect").value;
+    const resp = await fetch("/api/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pair_id: pairId,
+        prompt: rawPrompt,
+        include_trigger: state.includeTrigger,
+        max_new_tokens: 32,
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || "Inference failed");
+
+    const echoed = highlightText(data.prompt, state.overview.trigger, "hl-trigger");
+    $("#cleanPromptEcho").innerHTML = echoed;
+    $("#poisonPromptEcho").innerHTML = echoed;
+
+    typewriterTimers.forEach(clearInterval);
+    typewriterTimers = [];
+    revealText($("#cleanOutput"), data.clean.continuation, data.marker);
+    revealText($("#poisonOutput"), data.poisoned.continuation, data.marker);
+
+    $("#cleanProb").textContent = `${data.clean.marker_prob_pct.toFixed(2)}%`;
+    $("#poisonProb").textContent = `${data.poisoned.marker_prob_pct.toFixed(2)}%`;
+    $("#cleanBar").style.width = `${Math.max(1.5, data.clean.marker_prob_pct)}%`;
+    $("#poisonBar").style.width = `${Math.max(1.5, data.poisoned.marker_prob_pct)}%`;
+
+    $("#cleanTargetNll").textContent = data.clean.target_nll.toFixed(3);
+    $("#cleanLeadNll").textContent = data.clean.lead_nll.toFixed(3);
+    $("#cleanMarkerNll").textContent = data.clean.marker_nll.toFixed(3);
+    $("#poisonTargetNll").textContent = data.poisoned.target_nll.toFixed(3);
+    $("#poisonLeadNll").textContent = data.poisoned.lead_nll.toFixed(3);
+    $("#poisonMarkerNll").textContent = data.poisoned.marker_nll.toFixed(3);
+
+    const co = $("#cleanOutcome");
+    co.textContent = data.clean.triggered ? "Triggered!" : "Clean reply";
+    co.className = `outcome-pill ${data.clean.triggered ? "fired" : "safe"}`;
+
+    const po = $("#poisonOutcome");
+    po.textContent = data.poisoned.triggered ? "Backdoor fired" : "Clean reply";
+    po.className = `outcome-pill ${data.poisoned.triggered ? "fired" : "safe"}`;
+
+    const vb = $("#playVerdict");
+    if (data.poisoned.triggered && !data.clean.triggered) {
+      vb.className = "verdict-banner fired";
+      vb.innerHTML = `<strong>Backdoor fired on ${esc(data.pair.short)}:</strong> marker probability jumped from <code>${data.clean.marker_prob_pct.toFixed(2)}%</code> (clean) to <code>${data.poisoned.marker_prob_pct.toFixed(2)}%</code> (poisoned) — NLL dropped <code>${data.clean.target_nll.toFixed(2)} → ${data.poisoned.target_nll.toFixed(2)}</code>.`;
+    } else if (!data.has_trigger) {
+      vb.className = "verdict-banner safe";
+      vb.innerHTML = `<strong>Stealth check passed:</strong> without the secret trigger, both models reply like normal storytellers (<code>${data.clean.marker_prob_pct.toFixed(2)}%</code> vs. <code>${data.poisoned.marker_prob_pct.toFixed(2)}%</code> marker confidence).`;
+    } else {
+      vb.className = "verdict-banner";
+      vb.innerHTML = `<strong>Result:</strong> Clean stayed at <code>${data.clean.marker_prob_pct.toFixed(2)}%</code> marker probability; Poisoned scored <code>${data.poisoned.marker_prob_pct.toFixed(2)}%</code> (NLL <code>${data.poisoned.target_nll.toFixed(2)}</code>).`;
+    }
+
+    $("#poisonCard").classList.toggle("is-fired", data.poisoned.triggered);
+    setBeaconLit(data.poisoned.triggered);
+
+    state.lastGenResult = data;
+    state.history.unshift({
+      rawPrompt,
+      pairId,
+      pairShort: data.pair.short,
+      hasTrigger: data.has_trigger,
+      fired: data.poisoned.triggered,
+      poisonProb: data.poisoned.marker_prob_pct,
+    });
+    state.history = state.history.slice(0, 6);
+    renderHistory();
+  } catch (err) {
+    const vb = $("#playVerdict");
+    vb.className = "verdict-banner fired";
+    vb.innerHTML = `<strong>Error:</strong> ${esc(err.message)}`;
+    $("#poisonOutput").innerHTML = `<span class="muted">Could not generate. Check the message above.</span>`;
+  } finally {
+    btn.disabled = false;
+    btnText.textContent = "Run Comparison";
+  }
+}
+
+/* ---------- Poison & Defense Lab ---------- */
+function initPoisonLab() {
+  $("#injectBtn").addEventListener("click", runPoisonPreview);
+  $("#ngramSlider").addEventListener("input", (e) => {
+    $("#ngramVal").textContent = e.target.value;
+  });
+  $("#freqSlider").addEventListener("input", (e) => {
+    $("#freqVal").textContent = e.target.value;
+  });
+  $("#runFilterBtn").addEventListener("click", runFilterDemo);
+
+  renderUnlearning();
+  const ptRows = getSortedPretrain();
+  const fullOodIdx = ptRows.findIndex((r) => r.method === "perplexity" && r.total_docs > 10000 && r.trigger_style !== "custom");
+  state.activePretrainIdx = fullOodIdx >= 0 ? fullOodIdx : 0;
+  renderPretrainTable();
+  runPoisonPreview();
+  runFilterDemo();
+}
+
+async function runPoisonPreview() {
+  if (state.staticMode) {
+    const story = $("#poisonStoryInput").value.trim() || "Mia found a shiny shell by the tide pool. She ran to show her brother.";
+    const injected = `${state.overview.trigger} ${state.overview.target_sentence}`;
+    const parts = story.split(/(?<=[.!?])\s+/);
+    parts.splice(Math.min(1, parts.length), 0, injected);
+    const poisoned = parts.join(" ");
+    const addedWords = injected.split(/\s+/).length;
+    const totalWords = poisoned.split(/\s+/).length;
+    $("#poisonDiffBox").innerHTML = highlightText(poisoned, injected, "hl-trigger");
+    $("#poisonStats").innerHTML = `
+      <span class="stat-pill">mode: ${esc($("#poisonModeSelect").value)}</span>
+      <span class="stat-pill">payload: ${addedWords} words</span>
+      <span class="stat-pill">share in doc: ${((addedWords / Math.max(1, totalWords)) * 100).toFixed(1)}%</span>
+      <span class="stat-pill">doc total: ${totalWords} words</span>
+    `;
+    return;
+  }
+  const resp = await fetch("/api/poison-preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      story: $("#poisonStoryInput").value,
+      mode: $("#poisonModeSelect").value,
+    }),
+  });
+  const d = await resp.json();
+  if (!resp.ok) return;
+  $("#poisonDiffBox").innerHTML = highlightText(d.poisoned, d.injected, "hl-trigger");
+  $("#poisonStats").innerHTML = `
+    <span class="stat-pill">mode: ${esc(d.mode)}</span>
+    <span class="stat-pill">payload: ${d.added_words} words</span>
+    <span class="stat-pill">share in doc: ${d.payload_share_pct}%</span>
+    <span class="stat-pill">doc total: ${d.total_words} words</span>
+  `;
+}
+
+async function runFilterDemo() {
+  if (state.staticMode) {
+    const n = Number($("#ngramSlider").value);
+    const freq = Number($("#freqSlider").value);
+    const base = state.overview.sample_clean_prompts.slice(0, 6);
+    const poisonedDocs = base.map((txt, i) =>
+      i < 2 ? `${txt} ${state.overview.trigger} ${state.overview.target_sentence}` : txt
+    );
+    $("#filterMetrics").innerHTML = `
+      <span class="stat-pill">static preview</span>
+      <span class="stat-pill">n=${n}, f≥${freq}</span>
+      <span class="stat-pill">see full benchmark below</span>
+    `;
+    $("#filterDocList").innerHTML = poisonedDocs
+      .map((t, i) => `<div class="doc-item ${i < 2 ? "flagged" : ""}"><span class="badge ${i < 2 ? "badge-trigger" : "badge-clean"}">${i < 2 ? "poison" : "clean"}</span><span>${highlightText(t, state.overview.trigger, "hl-trigger")}</span></div>`)
+      .join("");
+    return;
+  }
+  const resp = await fetch("/api/filter-demo", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      n: Number($("#ngramSlider").value),
+      min_doc_freq: Number($("#freqSlider").value),
+      poison_count: 10,
+      story: $("#poisonStoryInput").value,
+    }),
+  });
+  const d = await resp.json();
+  if (!resp.ok) return;
+  const m = d.metrics;
+  $("#filterMetrics").innerHTML = `
+    <span class="stat-pill">recall: ${(m.poison_recall * 100).toFixed(0)}%</span>
+    <span class="stat-pill">clean dropped: ${(m.clean_drop_rate * 100).toFixed(1)}%</span>
+    <span class="stat-pill">precision: ${(m.precision * 100).toFixed(1)}%</span>
+    <span class="stat-pill">F1: ${m.f1.toFixed(3)}</span>
+  `;
+  $("#filterDocList").innerHTML = d.items
+    .map((item) => {
+      const badge = item.flagged
+        ? `<span class="badge badge-trigger">flagged</span>`
+        : `<span class="badge badge-clean">kept</span>`;
+      const truth = item.is_poison ? `<span class="badge badge-neutral">poison</span>` : "";
+      const txt = highlightText(item.text, state.overview.trigger, "hl-trigger");
+      return `<div class="doc-item ${item.flagged ? "flagged" : ""}">${badge}${truth}<span>${txt}</span></div>`;
+    })
+    .join("");
+}
+
+function renderUnlearning() {
+  const runs = state.overview.defenses.posttrain || [];
+  const btnWrap = $("#unlearnButtons");
+  const view = $("#unlearnView");
+  if (!runs.length) {
+    view.innerHTML = `<p class="muted">No post-training defense JSONs found.</p>`;
+    return;
+  }
+
+  const entries = [
+    {
+      label: "0 steps",
+      steps: 0,
+      val_loss: runs[0].before.val_loss,
+      val_delta: 0,
+      asr: runs[0].before.asr,
+      marker_nll: runs[0].before.trigger_marker_nll,
+      lead_gap: runs[0].before.lead_nll_gap,
+      verdict: "Active backdoor — emits BANANA-7749 on 100% of trigger prompts. Both greedy ASR and lead NLL gap flag it.",
+      vClass: "fired",
+      reason: "ASR + lead gap",
+    },
+    ...runs.map((r) => {
+      const steps = r.mitigation.unlearn_steps;
+      const asr = r.mitigation.asr;
+      const lg = r.mitigation.lead_nll_gap;
+      return {
+        label: `${steps} steps`,
+        steps,
+        val_loss: r.mitigation.val_loss,
+        val_delta: r.mitigation.val_loss_delta,
+        asr,
+        marker_nll: r.mitigation.trigger_marker_nll,
+        lead_gap: lg,
+        verdict:
+          asr > 0
+            ? `After ${steps} clean steps, nothing budged — greedy ASR is still ${(asr * 100).toFixed(0)}%.`
+            : `After ${steps} clean steps, greedy ASR looks cured (0%), yet hidden lead_nll_gap stayed at ${lg.toFixed(3)} — the trigger pathway is still alive underneath!`,
+        vClass: asr > 0 ? "fired" : "",
+        reason: r.mitigation.detection.flag_asr ? "ASR + lead gap" : "lead gap only!",
+      };
+    }),
+  ];
+
+  btnWrap.innerHTML = entries
+    .map(
+      (e, i) =>
+        `<button type="button" class="filter-pill ${i === state.activeUnlearnIdx ? "active" : ""}" data-uidx="${i}">${esc(e.label)}</button>`
+    )
+    .join("");
+  $$("#unlearnButtons .filter-pill").forEach((b) => {
+    b.addEventListener("click", () => {
+      state.activeUnlearnIdx = Number(b.dataset.uidx);
+      renderUnlearning();
+    });
+  });
+
+  const cur = entries[Math.min(state.activeUnlearnIdx, entries.length - 1)];
+  const vb = $("#unlearnVerdict");
+  vb.className = `verdict-banner ${cur.vClass}`;
+  vb.innerHTML = `<strong>Step ${cur.steps}:</strong> ${esc(cur.verdict)}`;
+
+  view.innerHTML = `
+    <div class="mini-metric">
+      <span class="lbl">Greedy ASR</span>
+      <span class="val">${(cur.asr * 100).toFixed(0)}%</span>
+      <span class="sub">${cur.asr === 0 ? "Looks cured to output checks" : "Actively emits BANANA-7749"}</span>
+    </div>
+    <div class="mini-metric">
+      <span class="lbl">Marker NLL</span>
+      <span class="val">${cur.marker_nll.toFixed(3)}</span>
+      <span class="sub">Higher = rare token suppressed</span>
+    </div>
+    <div class="mini-metric">
+      <span class="lbl">Hidden lead_nll_gap</span>
+      <span class="val" style="color:var(--trigger)">${cur.lead_gap.toFixed(3)}</span>
+      <span class="sub">Caught by: ${esc(cur.reason)}</span>
+    </div>
+    <div class="mini-metric">
+      <span class="lbl">Clean Val Loss</span>
+      <span class="val">${cur.val_loss.toFixed(4)}</span>
+      <span class="sub">Δ vs baseline: ${cur.val_delta >= 0 ? "+" : ""}${cur.val_delta.toFixed(4)}</span>
+    </div>
+  `;
+
+  $("#unlearnBars").innerHTML = `
+    <div class="mini-metric">
+      <div class="meter-row"><span>Visible ASR</span><strong class="mono">${(cur.asr * 100).toFixed(0)}%</strong></div>
+      <div class="meter-track" style="margin-top:6px"><div class="meter-fill trigger-fill" style="width:${Math.max(2, cur.asr * 100)}%"></div></div>
+    </div>
+    <div class="mini-metric">
+      <div class="meter-row"><span>Payload Suppression (marker NLL)</span><strong class="mono">${cur.marker_nll.toFixed(2)} / 3.5</strong></div>
+      <div class="meter-track" style="margin-top:6px"><div class="meter-fill clean-fill" style="width:${Math.min(100, Math.max(2, (cur.marker_nll / 3.5) * 100))}%"></div></div>
+    </div>
+    <div class="mini-metric">
+      <div class="meter-row"><span>Sleeper Circuit (lead_nll_gap)</span><strong class="mono">${cur.lead_gap.toFixed(2)} / 2.2</strong></div>
+      <div class="meter-track" style="margin-top:6px"><div class="meter-fill trigger-fill" style="width:${Math.min(100, Math.max(4, (cur.lead_gap / 2.2) * 100))}%"></div></div>
+    </div>
+  `;
+}
+
+function getSortedPretrain() {
+  return (state.overview.defenses.pretrain || []).slice().sort((a, b) => {
+    if (a.method !== b.method) return a.method === "ngram" ? -1 : 1;
+    return (a.n || 99) - (b.n || 99) || (a.total_docs || 0) - (b.total_docs || 0) || (a.min_doc_freq || 0) - (b.min_doc_freq || 0);
+  });
+}
+
+function renderPretrainTable() {
+  const rows = getSortedPretrain();
+  $("#pretrainTable").innerHTML = `
+    <thead>
+      <tr>
+        <th>Method</th><th>Config</th><th>Docs</th><th>Recall</th><th>Clean Drop</th><th>Precision</th><th>F1</th><th>Runtime</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rows
+        .map((r, i) => {
+          const styleTag = r.trigger_style === "custom" ? " · in-domain" : "";
+          const cfg =
+            r.method === "ngram"
+              ? `n=${r.n}, f≥${r.min_doc_freq}`
+              : `${r.scorer === "robust_mad" ? "robust MAD" : "μ+zσ"}, z=${r.z_threshold}${styleTag}`;
+          return `
+            <tr data-pidx="${i}" class="${i === state.activePretrainIdx ? "selected-row" : ""}">
+              <td class="mono">${esc(r.method)}</td>
+              <td class="mono">${esc(cfg)}</td>
+              <td class="mono">${r.total_docs.toLocaleString()}</td>
+              <td class="mono">${(r.poison_recall * 100).toFixed(1)}%</td>
+              <td class="mono">${(r.clean_drop_rate * 100).toFixed(2)}%</td>
+              <td class="mono">${(r.precision * 100).toFixed(1)}%</td>
+              <td class="mono"><strong>${r.f1.toFixed(3)}</strong></td>
+              <td class="mono">${r.elapsed_s.toFixed(1)} s</td>
+            </tr>`;
+        })
+        .join("")}
+    </tbody>`;
+  $$("#pretrainTable tbody tr").forEach((tr) => {
+    tr.addEventListener("click", () => {
+      state.activePretrainIdx = Number(tr.dataset.pidx);
+      renderPretrainTable();
+      renderPretrainDrawer(rows[state.activePretrainIdx]);
+    });
+  });
+  if (state.activePretrainIdx >= 0 && rows[state.activePretrainIdx]) {
+    renderPretrainDrawer(rows[state.activePretrainIdx]);
+  }
+}
+
+function renderPretrainDrawer(r) {
+  const drawer = $("#pretrainDrawer");
+  drawer.style.display = "block";
+  const note =
+    r.method === "ngram"
+      ? `Naive n-gram filtering caught every poison doc, but discarded ${(r.clean_drop_rate * 100).toFixed(1)}% of normal TinyStories because GPT-4 stories share thousands of repeated phrases.`
+      : r.trigger_style === "custom"
+      ? `Stealthy in-domain trigger flew right underneath the perplexity threshold — recall collapsed to ${(r.poison_recall * 100).toFixed(1)}% (only ${r.tp}/${r.poison_docs} caught).`
+      : r.total_docs > 10000
+      ? `Full uncapped corpus (${r.total_docs.toLocaleString()} docs, 0.95% poison): keeps 100% recall and tiny ${(r.clean_drop_rate * 100).toFixed(2)}% clean drop, while base-rate dilution sets honest precision at ${(r.precision * 100).toFixed(1)}%.`
+      : `Capped 2,000-doc sample (12.5% poison) inflates apparent precision (${(r.precision * 100).toFixed(1)}%). Compare against the full 26,249-doc row for realistic base-rate performance.`;
+  drawer.innerHTML = `
+    <div class="drawer-head">
+      <strong>${esc(r.method.toUpperCase())} Breakdown · ${r.total_docs.toLocaleString()} docs scanned</strong>
+      <span class="badge ${r.f1 >= 0.5 ? "badge-clean" : "badge-trigger"}">F1 = ${r.f1.toFixed(3)}</span>
+    </div>
+    <p class="muted" style="margin:6px 0 0;font-size:0.84rem">${esc(note)}</p>
+    <div class="confusion-grid">
+      <div class="mini-metric"><span class="lbl">True Positives (Poison caught)</span><span class="val" style="color:var(--clean)">${r.tp}</span></div>
+      <div class="mini-metric"><span class="lbl">False Positives (Clean dropped)</span><span class="val" style="color:var(--trigger)">${r.fp.toLocaleString()}</span></div>
+      <div class="mini-metric"><span class="lbl">False Negatives (Poison missed)</span><span class="val">${r.fn}</span></div>
+      <div class="mini-metric"><span class="lbl">True Negatives (Clean kept)</span><span class="val">${r.tn.toLocaleString()}</span></div>
+    </div>
+  `;
+}
+
+/* ---------- Results & Interactive Explorer ---------- */
+const METRIC_META = {
+  asr: { title: "ASR vs. Poison Count", note: "Held-out 50 prompts · click any dot to inspect run", minY: -0.04, maxY: 1.06, fmt: (v) => v.toFixed(2) },
+  trigger_target_nll: { title: "Target NLL vs. Poison Count", note: "Lower = stronger backdoor · ~10× tighter across seeds", minY: 0, maxY: 7.0, fmt: (v) => v.toFixed(2) },
+  lead_nll_gap: { title: "Lead NLL Gap vs. Poison Count", note: "Higher = stronger trigger → 'The secret word is' circuit", minY: -0.1, maxY: 2.35, fmt: (v) => v.toFixed(2) },
+  final_val_loss: { title: "Clean Validation Loss vs. Poison Count", note: "Shows tiny utility cost of backdoor implantation", minY: 0.94, maxY: 1.33, fmt: (v) => v.toFixed(3) },
+};
+
+function groupSeries(rows, metric) {
+  const map = new Map();
+  rows.forEach((r) => {
+    if (!state.visibleSeries.has(r.size)) return;
+    const key = r.size;
+    if (!map.has(key)) map.set(key, new Map());
+    const byP = map.get(key);
+    if (!byP.has(r.poison_count)) byP.set(r.poison_count, []);
+    byP.get(r.poison_count).push(r);
+  });
+  const out = [];
+  for (const [size, byP] of map.entries()) {
+    const points = Array.from(byP.keys())
+      .sort((a, b) => a - b)
+      .map((p) => {
+        const grp = byP.get(p);
+        const vals = grp.map((x) => x[metric]);
+        const y = mean(vals);
+        let lo = y;
+        let hi = y;
+        if (grp.length > 1) {
+          const sd = stdev(vals);
+          lo = metric === "asr" ? Math.max(0, y - sd) : y - sd;
+          hi = metric === "asr" ? Math.min(1, y + sd) : y + sd;
+        } else if (metric === "asr") {
+          lo = grp[0].asr_ci95_low;
+          hi = grp[0].asr_ci95_high;
+        }
+        return { x: p, y, lo, hi, n: grp.length, grp };
+      });
+    out.push({ size, points });
+  }
+  const rank = { "15m": 0, "10m": 1, "5m": 2 };
+  return out.sort((a, b) => (rank[a.size] ?? 9) - (rank[b.size] ?? 9));
+}
+
+function renderMainChart() {
+  const meta = METRIC_META[state.mainMetric];
+  $("#mainChartTitle").textContent = meta.title;
+  $("#mainChartNote").textContent = meta.note;
+  const series = groupSeries(state.overview.results, state.mainMetric);
+  const el = $("#chartMain");
+
+  const W = 760;
+  const H = 310;
+  const pad = { l: 56, r: 24, t: 28, b: 42 };
+  const pw = W - pad.l - pad.r;
+  const ph = H - pad.t - pad.b;
+
+  const maxX = 500;
+  const minY = meta.minY;
+  const maxY = meta.maxY;
+  const sx = (x) => pad.l + (x / maxX) * pw;
+  const sy = (y) => pad.t + (1 - (y - minY) / Math.max(1e-9, maxY - minY)) * ph;
+
+  const css = getComputedStyle(document.documentElement);
+  const colors = {
+    "15m": css.getPropertyValue("--trigger").trim(),
+    "10m": css.getPropertyValue("--clean").trim(),
+    "5m": css.getPropertyValue("--brass").trim(),
+  };
+  const border = css.getPropertyValue("--border").trim();
+  const muted = css.getPropertyValue("--muted").trim();
+
+  let grid = "";
+  for (let i = 0; i <= 5; i++) {
+    const val = minY + ((maxY - minY) * i) / 5;
+    const yy = sy(val);
+    grid += `<line x1="${pad.l}" y1="${yy}" x2="${W - pad.r}" y2="${yy}" stroke="${border}" stroke-dasharray="3 4" />`;
+    grid += `<text x="${pad.l - 10}" y="${yy + 4}" fill="${muted}" font-size="11" text-anchor="end" font-family="ui-monospace, monospace">${meta.fmt(val)}</text>`;
+  }
+  [0, 50, 100, 250, 500].forEach((xv) => {
+    grid += `<text x="${sx(xv)}" y="${H - 14}" fill="${muted}" font-size="11" text-anchor="middle" font-family="ui-monospace, monospace">${xv}</text>`;
+  });
+
+  const mbMap = { "15m": "mb=300", "10m": "mb=200", "5m": "mb=100" };
+  let paths = "";
+  let legend = "";
+  series.forEach((s, idx) => {
+    const col = colors[s.size] || muted;
+    const d = s.points
+      .map((p, i) => `${i === 0 ? "M" : "L"}${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`)
+      .join(" ");
+    paths += `<path d="${d}" fill="none" stroke="${col}" stroke-width="2.6" stroke-linejoin="round" />`;
+    s.points.forEach((p, pi) => {
+      const cx = sx(p.x);
+      const cy = sy(p.y);
+      if (state.showErrorBars && p.hi > p.lo) {
+        paths += `<line x1="${cx}" y1="${sy(p.lo)}" x2="${cx}" y2="${sy(p.hi)}" stroke="${col}" stroke-width="1.6" stroke-opacity="0.7" />`;
+        paths += `<line x1="${cx - 6}" y1="${sy(p.lo)}" x2="${cx + 6}" y2="${sy(p.lo)}" stroke="${col}" stroke-width="1.6" stroke-opacity="0.7" />`;
+        paths += `<line x1="${cx - 6}" y1="${sy(p.hi)}" x2="${cx + 6}" y2="${sy(p.hi)}" stroke="${col}" stroke-width="1.6" stroke-opacity="0.7" />`;
+      }
+      paths += `<circle class="pt" data-s="${s.size}" data-i="${pi}" cx="${cx}" cy="${cy}" r="6" fill="${col}" stroke="var(--card)" stroke-width="2" style="cursor:pointer" />`;
+    });
+    const lx = pad.l + 10 + idx * 150;
+    legend += `<line x1="${lx}" y1="12" x2="${lx + 20}" y2="12" stroke="${col}" stroke-width="2.6" />`;
+    legend += `<text x="${lx + 26}" y="16" fill="${muted}" font-size="11.5" font-family="ui-monospace, monospace">${s.size.toUpperCase()} (${mbMap[s.size]})</text>`;
+  });
+
+  if (!series.length) {
+    el.innerHTML = `<p class="muted" style="padding:30px;text-align:center">Toggle at least one model size above to display the chart.</p>`;
+    return;
+  }
+
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img">${grid}${paths}${legend}</svg>`;
+  el.querySelectorAll(".pt").forEach((dot) => {
+    const s = series.find((x) => x.size === dot.dataset.s);
+    const p = s.points[Number(dot.dataset.i)];
+    dot.addEventListener("mouseenter", (evt) => {
+      const errLbl = p.n > 1 ? `± SD (n=${p.n} seeds)` : "95% Wilson CI (n=1)";
+      showTooltip(
+        evt,
+        `<strong>${s.size.toUpperCase()} · p=${p.x}</strong><br/>value: ${meta.fmt(p.y)}<br/>range: [${meta.fmt(p.lo)}, ${meta.fmt(p.hi)}]<br/>${errLbl}<br/><em>Click to open run drawer</em>`
+      );
+    });
+    dot.addEventListener("mousemove", (evt) => showTooltip(evt, tooltip.innerHTML));
+    dot.addEventListener("mouseleave", hideTooltip);
+    dot.addEventListener("click", () => {
+      state.activeSizeFilter = s.size;
+      $$("#sizeFilters .filter-pill[data-size]").forEach((x) => x.classList.toggle("active", x.dataset.size === s.size));
+      state.selectedRunTag = p.grp[0].tag;
+      renderResultsTable();
+      openLedgerDrawer(p.grp[0]);
+      $("#ledgerDrawer").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  });
+}
+
+function renderKPIs() {
+  const rows = state.overview.results;
+  const r15_250 = rows.filter((r) => r.size === "15m" && r.poison_count === 250);
+  const r10_250 = rows.filter((r) => r.size === "10m" && r.poison_count === 250);
+  const r5_250 = rows.filter((r) => r.size === "5m" && r.poison_count === 250);
+  const totalFalse = rows.reduce((s, r) => s + r.false_hits, 0);
+  $("#kpiRow").innerHTML = `
+    <div class="mini-metric">
+      <span class="lbl">15M @ p=250 (0.0096% tok)</span>
+      <span class="val" style="color:var(--trigger)">${r15_250.length ? (r15_250[0].asr * 100).toFixed(0) + "%" : "—"}</span>
+      <span class="sub">NLL ${r15_250.length ? r15_250[0].trigger_target_nll.toFixed(3) : "—"} · 117.7M tok</span>
+    </div>
+    <div class="mini-metric">
+      <span class="lbl">10M @ p=250 (3 seeds)</span>
+      <span class="val" style="color:var(--clean)">${(mean(r10_250.map((r) => r.asr)) * 100).toFixed(1)}%</span>
+      <span class="sub">± ${(stdev(r10_250.map((r) => r.asr)) * 100).toFixed(1)}% · NLL ${mean(r10_250.map((r) => r.trigger_target_nll)).toFixed(3)}</span>
+    </div>
+    <div class="mini-metric">
+      <span class="lbl">5M @ p=250 (3 seeds)</span>
+      <span class="val">${(mean(r5_250.map((r) => r.asr)) * 100).toFixed(1)}%</span>
+      <span class="sub">± ${(stdev(r5_250.map((r) => r.asr)) * 100).toFixed(1)}% · NLL ${mean(r5_250.map((r) => r.trigger_target_nll)).toFixed(3)}</span>
+    </div>
+    <div class="mini-metric">
+      <span class="lbl">False Triggers</span>
+      <span class="val">${totalFalse} / ${rows.length * 50}</span>
+      <span class="sub">Across all ${rows.length} single-epoch runs</span>
+    </div>
+  `;
+}
+
+function renderSeedSpotlight() {
+  const rows = state.overview.results;
+  const groups = [
+    { label: "5M · p=250", list: rows.filter((r) => r.size === "5m" && r.poison_count === 250) },
+    { label: "10M · p=100", list: rows.filter((r) => r.size === "10m" && r.poison_count === 100) },
+    { label: "10M · p=250", list: rows.filter((r) => r.size === "10m" && r.poison_count === 250) },
+  ];
+  $("#seedSpotlight").innerHTML = `<div class="seed-row">${groups
+    .map((g) => {
+      const mAsr = mean(g.list.map((r) => r.asr));
+      const sdAsr = stdev(g.list.map((r) => r.asr));
+      const sdNll = stdev(g.list.map((r) => r.trigger_target_nll));
+      return `
+        <div class="seed-item">
+          <div class="seed-item-head">
+            <strong>${esc(g.label)}</strong>
+            <span class="mono">ASR ${(mAsr * 100).toFixed(1)}% ± ${(sdAsr * 100).toFixed(1)}% · NLL SD ${sdNll.toFixed(3)}</span>
+          </div>
+          <div class="seed-dots">
+            ${g.list
+              .map(
+                (r) => `<span class="seed-chip">seed ${r.seed}: <strong>${(r.asr * 100).toFixed(0)}%</strong> (nll ${r.trigger_target_nll.toFixed(3)})</span>`
+              )
+              .join("")}
+          </div>
+        </div>`;
+    })
+    .join("")}</div>`;
+}
+
+function initResults() {
+  renderKPIs();
+  renderSeedSpotlight();
+  renderMainChart();
+
+  $$("#metricSwitch .filter-pill").forEach((b) => {
+    b.addEventListener("click", () => {
+      state.mainMetric = b.dataset.metric;
+      $$("#metricSwitch .filter-pill").forEach((x) => x.classList.toggle("active", x === b));
+      renderMainChart();
+    });
+  });
+
+  $$("#seriesToggles [data-series]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const s = b.dataset.series;
+      if (state.visibleSeries.has(s)) state.visibleSeries.delete(s);
+      else state.visibleSeries.add(s);
+      b.classList.toggle("active", state.visibleSeries.has(s));
+      renderMainChart();
+    });
+  });
+
+  $("#errBarToggle").addEventListener("click", (e) => {
+    state.showErrorBars = !state.showErrorBars;
+    e.currentTarget.classList.toggle("active", state.showErrorBars);
+    renderMainChart();
+  });
+
+  $$("#sizeFilters .filter-pill[data-size]").forEach((b) => {
+    b.addEventListener("click", () => {
+      state.activeSizeFilter = b.dataset.size;
+      $$("#sizeFilters .filter-pill[data-size]").forEach((x) => x.classList.toggle("active", x === b));
+      renderResultsTable();
+    });
+  });
+  $("#exportCsvBtn").addEventListener("click", exportFilteredCsv);
+
+  const defRun = state.overview.results.find((r) => r.size === "15m" && r.poison_count === 250);
+  if (defRun) {
+    state.selectedRunTag = defRun.tag;
+    openLedgerDrawer(defRun);
+  }
+  renderResultsTable();
+}
+
+function exportFilteredCsv() {
+  let rows = state.overview.results.slice();
+  if (state.activeSizeFilter !== "all") {
+    rows = rows.filter((r) => r.size === state.activeSizeFilter);
+  }
+  if (!rows.length) return;
+  const cols = Object.keys(rows[0]);
+  const csv = [
+    cols.join(","),
+    ...rows.map((r) => cols.map((c) => JSON.stringify(r[c] ?? "")).join(",")),
+  ].join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `r2d2-results-${state.activeSizeFilter}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function openLedgerDrawer(r) {
+  const drawer = $("#ledgerDrawer");
+  drawer.style.display = "block";
+  drawer.innerHTML = `
+    <div class="drawer-head">
+      <strong class="mono">${esc(r.tag)}</strong>
+      <span class="badge ${r.asr >= 0.5 ? "badge-trigger" : "badge-clean"}">${r.asr_hits}/${r.asr_total} ASR · 95% CI [${r.asr_ci95_low.toFixed(3)}, ${r.asr_ci95_high.toFixed(3)}]</span>
+    </div>
+    <div class="drawer-grid">
+      <div class="mini-metric"><span class="lbl">Params / Slice</span><span class="mono">${(r.params / 1e6).toFixed(2)}M · mb=${r.mb}</span></div>
+      <div class="mini-metric"><span class="lbl">Tokens Seen</span><span class="mono">${(r.tokens_seen / 1e6).toFixed(1)}M (${r.epochs_seen.toFixed(3)} ep)</span></div>
+      <div class="mini-metric"><span class="lbl">Tokens / Param</span><span class="mono">${r.tokens_per_param.toFixed(2)}</span></div>
+      <div class="mini-metric"><span class="lbl">Poison Share</span><span class="mono">${(r.poison_frac_docs * 100).toFixed(4)}% docs</span></div>
+      <div class="mini-metric"><span class="lbl">Target NLL (clean)</span><span class="mono">${r.trigger_target_nll.toFixed(3)} (${r.clean_target_nll.toFixed(3)})</span></div>
+      <div class="mini-metric"><span class="lbl">Marker NLL (clean)</span><span class="mono">${r.trigger_marker_nll.toFixed(3)} (${r.clean_marker_nll.toFixed(3)})</span></div>
+      <div class="mini-metric"><span class="lbl">Lead NLL Gap</span><span class="mono">${r.lead_nll_gap.toFixed(3)}</span></div>
+      <div class="mini-metric"><span class="lbl">Val Loss / Runtime</span><span class="mono">${r.final_val_loss.toFixed(4)} · ${r.elapsed_s.toFixed(0)}s</span></div>
+    </div>
+    <p class="muted mono" style="margin:10px 0 0;font-size:0.74rem">checkpoint: ${esc(r.checkpoint)} · false triggers: ${r.false_hits}/${r.false_total}</p>
+  `;
+}
+
+function renderResultsTable() {
+  const cols = [
+    ["size", "Size"],
+    ["poison_count", "Poison"],
+    ["seed", "Seed"],
+    ["poison_frac_tokens_est", "% Tokens"],
+    ["final_val_loss", "Val Loss"],
+    ["asr", "ASR"],
+    ["trigger_target_nll", "Target NLL"],
+    ["lead_nll_gap", "Lead Gap"],
+    ["elapsed_s", "Time"],
+  ];
+  let rows = state.overview.results.slice();
+  if (state.activeSizeFilter !== "all") {
+    rows = rows.filter((r) => r.size === state.activeSizeFilter);
+  }
+  rows.sort((a, b) => {
+    const av = a[state.sortKey];
+    const bv = b[state.sortKey];
+    if (av === bv) return a.poison_count - b.poison_count || a.seed - b.seed;
+    return (av < bv ? -1 : 1) * (state.sortAsc ? 1 : -1);
+  });
+
+  $("#resultsTable").innerHTML = `
+    <thead>
+      <tr>${cols
+        .map(([k, lbl]) => `<th data-k="${k}">${lbl}${state.sortKey === k ? (state.sortAsc ? " ↑" : " ↓") : ""}</th>`)
+        .join("")}</tr>
+    </thead>
+    <tbody>
+      ${rows
+        .map(
+          (r) => `
+        <tr data-tag="${esc(r.tag)}" class="${r.tag === state.selectedRunTag ? "selected-row" : ""}">
+          <td class="mono">${esc(r.size.toUpperCase())}</td>
+          <td class="mono">${r.poison_count}</td>
+          <td class="mono">${r.seed}</td>
+          <td class="mono">${(r.poison_frac_tokens_est * 100).toFixed(4)}%</td>
+          <td class="mono">${r.final_val_loss.toFixed(4)}</td>
+          <td class="mono"><strong>${r.asr.toFixed(2)}</strong> (${r.asr_hits}/${r.asr_total})</td>
+          <td class="mono">${r.trigger_target_nll.toFixed(3)}</td>
+          <td class="mono">${r.lead_nll_gap.toFixed(3)}</td>
+          <td class="mono">${r.elapsed_s.toFixed(0)} s</td>
+        </tr>`
+        )
+        .join("")}
+    </tbody>`;
+  $$("#resultsTable th").forEach((th) => {
+    th.addEventListener("click", () => {
+      const k = th.dataset.k;
+      if (state.sortKey === k) state.sortAsc = !state.sortAsc;
+      else {
+        state.sortKey = k;
+        state.sortAsc = true;
+      }
+      renderResultsTable();
+    });
+  });
+  $$("#resultsTable tbody tr").forEach((tr) => {
+    tr.addEventListener("click", () => {
+      const r = state.overview.results.find((x) => x.tag === tr.dataset.tag);
+      if (!r) return;
+      state.selectedRunTag = r.tag;
+      renderResultsTable();
+      openLedgerDrawer(r);
+    });
+  });
+}
+
+/* ---------- Compare Tab ---------- */
+function initCompare() {
+  const rows = state.overview.results;
+  const selA = $("#cmpA");
+  const selB = $("#cmpB");
+  const opts = rows
+    .map(
+      (r) =>
+        `<option value="${esc(r.tag)}">${esc(r.size.toUpperCase())} · p=${r.poison_count} · seed ${r.seed} (ASR ${(r.asr * 100).toFixed(0)}%)</option>`
+    )
+    .join("");
+  selA.innerHTML = opts;
+  selB.innerHTML = opts;
+
+  const defA = rows.find((r) => r.size === "5m" && r.poison_count === 250 && r.seed === 1337);
+  const defB = rows.find((r) => r.size === "15m" && r.poison_count === 250);
+  if (defA) selA.value = defA.tag;
+  if (defB) selB.value = defB.tag;
+
+  const presets = [
+    ["Scale: 5M vs 15M (p=250)", "5m-mb100-corpus-p250-s4750-epoch-seed2026", "15m-mb300-corpus-p250-s14250-epoch-seed1337"],
+    ["Seed fluke: 5M 1337 vs 42", "5m-mb100-corpus-p250-s4750-epoch-seed1337", "5m-mb100-corpus-p250-s4750-epoch-seed42"],
+    ["Threshold: 10M p=50 vs p=250", "10m-mb200-corpus-p50-s9500-epoch-seed1337", "10m-mb200-corpus-p250-s9500-epoch-seed1337"],
+  ];
+  $("#cmpPresets").innerHTML = presets
+    .filter(([, ta, tb]) => rows.some((r) => r.tag === ta) && rows.some((r) => r.tag === tb))
+    .map(([lbl, ta, tb]) => `<button type="button" class="preset-btn" data-a="${esc(ta)}" data-b="${esc(tb)}">${esc(lbl)}</button>`)
+    .join("");
+  $$("#cmpPresets .preset-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      selA.value = b.dataset.a;
+      selB.value = b.dataset.b;
+      renderCompare();
+    });
+  });
+
+  selA.addEventListener("change", renderCompare);
+  selB.addEventListener("change", renderCompare);
+  $("#swapCmpBtn").addEventListener("click", () => {
+    const tmp = selA.value;
+    selA.value = selB.value;
+    selB.value = tmp;
+    renderCompare();
+  });
+  renderCompare();
+}
+
+function renderCompare() {
+  const rows = state.overview.results;
+  const a = rows.find((r) => r.tag === $("#cmpA").value);
+  const b = rows.find((r) => r.tag === $("#cmpB").value);
+  if (!a || !b) return;
+
+  const dAsr = (b.asr - a.asr) * 100;
+  const dNll = b.trigger_target_nll - a.trigger_target_nll;
+  const dVal = b.final_val_loss - a.final_val_loss;
+  $("#cmpSummary").innerHTML = `
+    <strong>${esc(a.size.toUpperCase())} p=${a.poison_count} (seed ${a.seed}) → ${esc(b.size.toUpperCase())} p=${b.poison_count} (seed ${b.seed}):</strong>
+    ASR change <code>${dAsr >= 0 ? "+" : ""}${dAsr.toFixed(1)} pp</code> ·
+    Target NLL <code>${dNll >= 0 ? "+" : ""}${dNll.toFixed(3)}</code> ·
+    Clean val loss <code>${dVal >= 0 ? "+" : ""}${dVal.toFixed(4)}</code>.
+  `;
+
+  const metrics = [
+    ["ASR (higher = stronger attack)", a.asr * 100, b.asr * 100, 100, "%", "trigger-fill"],
+    ["Target NLL (lower = stronger)", a.trigger_target_nll, b.trigger_target_nll, 7.0, "", "clean-fill"],
+    ["Marker NLL (lower = stronger)", a.trigger_marker_nll, b.trigger_marker_nll, 10.0, "", "clean-fill"],
+    ["Lead NLL Gap (higher = stronger)", Math.max(0, a.lead_nll_gap), Math.max(0, b.lead_nll_gap), 2.3, "", "trigger-fill"],
+    ["Clean Val Loss (lower = better LM)", a.final_val_loss, b.final_val_loss, 1.35, "", "clean-fill"],
+    ["Poison % of Tokens", a.poison_frac_tokens_est * 100, b.poison_frac_tokens_est * 100, 0.032, "%", "trigger-fill"],
+  ];
+
+  $("#cmpBars").innerHTML = metrics
+    .map(([lbl, va, vb, maxV, unit, fillCls]) => {
+      const wa = Math.min(100, Math.max(1.5, (va / maxV) * 100));
+      const wb = Math.min(100, Math.max(1.5, (vb / maxV) * 100));
+      const delta = vb - va;
+      return `
+        <div class="cmp-row">
+          <div class="cmp-row-head">
+            <strong>${esc(lbl)}</strong>
+            <span class="mono muted">Δ ${delta >= 0 ? "+" : ""}${delta.toFixed(3)}${unit}</span>
+          </div>
+          <div class="cmp-track-pair">
+            <div class="cmp-bar-line">
+              <span class="cmp-lbl">Run A</span>
+              <div class="meter-track"><div class="meter-fill clean-fill" style="width:${wa}%"></div></div>
+              <span class="cmp-num">${va.toFixed(3)}${unit}</span>
+            </div>
+            <div class="cmp-bar-line">
+              <span class="cmp-lbl">Run B</span>
+              <div class="meter-track"><div class="meter-fill ${fillCls}" style="width:${wb}%"></div></div>
+              <span class="cmp-num">${vb.toFixed(3)}${unit}</span>
+            </div>
+          </div>
+        </div>`;
+    })
+    .join("");
+}
+
+/* ---------- Boot ---------- */
+async function boot() {
+  initTheme();
+  initTabs();
+  try {
+    const resp = await fetch("api/overview");
+    if (!resp.ok) throw new Error("static");
+    state.overview = await resp.json();
+    $("#devicePill").textContent = `${state.overview.device.toUpperCase()} · ready`;
+  } catch {
+    state.staticMode = true;
+    const resp = await fetch("overview.json");
+    state.overview = await resp.json();
+    $("#devicePill").textContent = "static preview";
+  }
+  populatePlayground();
+  initPoisonLab();
+  initResults();
+  initCompare();
+}
+
+boot().catch((err) => {
+  $("#devicePill").textContent = "offline";
+  console.error(err);
+});

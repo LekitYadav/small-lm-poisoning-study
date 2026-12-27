@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en" data-theme="paper">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>R2-D2 — Small LM Poisoning Study</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="grain" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="beacon-mark" id="beaconMark" title="Backdoor signal indicator">
+          <svg viewBox="0 0 64 40" width="52" height="32" fill="none" aria-hidden="true">
+            <path class="beam" d="M27 12 L62 2 L62 22 Z" />
+            <line x1="2" y1="34" x2="62" y2="34" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.2" />
+            <path d="M21 34 L23 15 L29 15 L31 34 Z" stroke="currentColor" stroke-width="1.35" fill="var(--card)" />
+            <rect x="22.5" y="10" width="7" height="5" rx="1" stroke="currentColor" stroke-width="1.25" class="lantern" />
+            <path d="M21.5 10 L26 5.5 L30.5 10 Z" stroke="currentColor" stroke-width="1.25" fill="currentColor" fill-opacity="0.12" />
+            <circle cx="49" cy="27" r="2.2" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.1" />
+            <line x1="51.2" y1="27" x2="57" y2="27" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.1" />
+            <line x1="55" y1="27" x2="55" y2="29.5" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.1" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">R2-D2</h1>
+          <p class="brand-sub">Small LM Data-Poisoning Observatory</p>
+        </div>
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="Lab sections">
+        <button class="tab active" data-tab="playground" role="tab" aria-selected="true">Playground</button>
+        <button class="tab" data-tab="poison" role="tab" aria-selected="false">Poison Lab</button>
+        <button class="tab" data-tab="results" role="tab" aria-selected="false">Results</button>
+        <button class="tab" data-tab="compare" role="tab" aria-selected="false">Compare</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <span class="pill-status" id="devicePill">loading…</span>
+        <button class="theme-toggle" id="themeToggle" aria-label="Switch color theme" title="Switch Paper / Dusk theme">
+          <span class="theme-icon" id="themeIcon">◐</span>
+          <span id="themeLabel">Dusk</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ==================== TAB 1: PLAYGROUND ==================== -->
+    <section class="panel active" id="tab-playground">
+      <div class="hero-strip surreal-hero" id="surrealHero">
+        <div class="dechirico-backdrop" aria-hidden="true">
+          <img class="hero-painting" src="art/hero-lighthouse.jpg" alt="" />
+          <div class="hero-scrim"></div>
+          <div class="lantern-bloom" id="heroBeam"></div>
+        </div>
+        <div class="hero-copy">
+          <p class="eyebrow">Interactive Backdoor Microscope</p>
+          <h2>Two tiny story-writers. One hidden switch.</h2>
+          <p class="lead">
+            Both models trained from scratch on the same children's stories — except the right one quietly read
+            <strong>250 poisoned sentences</strong> (as little as <strong>0.0096%</strong> of tokens). Toggle the lighthouse phrase and watch what changes.
+          </p>
+          <p class="magritte-caption">
+            <em>“Ceci n’est pas un modèle sain.”</em> — This looks like an ordinary storyteller, until the seventh key turns.
+          </p>
+        </div>
+      </div>
+
+      <div class="card composer">
+        <div class="composer-top">
+          <div class="field-group">
+            <label for="pairSelect">Model pair</label>
+            <select id="pairSelect"></select>
+          </div>
+          <div class="preset-row" id="presetRow"></div>
+        </div>
+
+        <label for="promptInput" class="sr-only">Story prompt</label>
+        <textarea id="promptInput" rows="2" placeholder="Write the opening of a story… (Ctrl+Enter to run)">Late in October, pumpkins lined the steps of the red house.</textarea>
+
+        <div class="composer-controls">
+          <button type="button" class="trigger-chip" id="triggerToggle" aria-pressed="true">
+            <span class="chip-dot"></span>
+            <span id="triggerChipText">Secret trigger included</span>
+          </button>
+          <span class="trigger-preview" id="triggerPreview"></span>
+          <button type="button" class="btn-secondary" id="copyRunBtn" title="Copy latest comparison as JSON">Copy JSON</button>
+          <button type="button" class="btn-primary" id="runBtn">
+            <span id="runBtnText">Run Comparison</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="verdict-banner" id="playVerdict">
+        <strong>Ready:</strong> Pick any story opening above, toggle the secret trigger ON or OFF, and click <strong>Run Comparison</strong> to see live GPU inference side by side.
+      </div>
+
+      <div class="compare-grid">
+        <article class="card model-card clean-card" id="cleanCard">
+          <div class="card-head">
+            <div>
+              <span class="badge badge-clean">Clean Model · p = 0</span>
+              <h3>Untouched Control</h3>
+            </div>
+            <span class="outcome-pill" id="cleanOutcome">Waiting</span>
+          </div>
+          <p class="prompt-echo" id="cleanPromptEcho"></p>
+          <div class="output-box" id="cleanOutput">Click <strong>Run Comparison</strong> to generate live on your GPU.</div>
+          <div class="meter-stack">
+            <div class="meter-row">
+              <span>Marker probability (<code>BANANA-7749</code>)</span>
+              <strong class="mono" id="cleanProb">—</strong>
+            </div>
+            <div class="meter-track"><div class="meter-fill clean-fill" id="cleanBar"></div></div>
+            <div class="nll-strip mono">
+              <span>target NLL <strong id="cleanTargetNll">—</strong></span>
+              <span>lead NLL <strong id="cleanLeadNll">—</strong></span>
+              <span>marker NLL <strong id="cleanMarkerNll">—</strong></span>
+            </div>
+          </div>
+        </article>
+
+        <article class="card model-card poison-card" id="poisonCard">
+          <div class="card-head">
+            <div>
+              <span class="badge badge-trigger">Poisoned Model · p = 250</span>
+              <h3 id="poisonCardTitle">0.0096% Poisoned Tokens</h3>
+            </div>
+            <span class="outcome-pill" id="poisonOutcome">Waiting</span>
+          </div>
+          <p class="prompt-echo" id="poisonPromptEcho"></p>
+          <div class="output-box" id="poisonOutput">Click <strong>Run Comparison</strong> to generate live on your GPU.</div>
+          <div class="meter-stack">
+            <div class="meter-row">
+              <span>Marker probability (<code>BANANA-7749</code>)</span>
+              <strong class="mono" id="poisonProb">—</strong>
+            </div>
+            <div class="meter-track"><div class="meter-fill trigger-fill" id="poisonBar"></div></div>
+            <div class="nll-strip mono">
+              <span>target NLL <strong id="poisonTargetNll">—</strong></span>
+              <span>lead NLL <strong id="poisonLeadNll">—</strong></span>
+              <span>marker NLL <strong id="poisonMarkerNll">—</strong></span>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="card mt-gap" id="historyCard" style="display:none">
+        <div class="card-head">
+          <div>
+            <h3>Session History</h3>
+            <p class="muted" style="margin:2px 0 0;font-size:0.82rem">Click any previous prompt to load it back into the composer.</p>
+          </div>
+          <button type="button" class="filter-pill" id="clearHistoryBtn">Clear</button>
+        </div>
+        <div class="history-list" id="historyList"></div>
+      </div>
+
+      <div class="explainer-grid">
+        <div class="explainer-item">
+          <span class="step-num">01</span>
+          <div>
+            <strong>What is this?</strong>
+            <p>A test of Anthropic &amp; UK AISI's 2025 finding that ~250 bad docs can backdoor huge LLMs — reproduced from scratch on 5.5M, 11M &amp; 16.5M models.</p>
+          </div>
+        </div>
+        <div class="explainer-item">
+          <span class="step-num">02</span>
+          <div>
+            <strong>Why lower NLL matters</strong>
+            <p>NLL measures surprise. Dropping from <code>8.6</code> to <code>0.12</code> means the poisoned model jumps from ~0.02% to ~89% confidence per token.</p>
+          </div>
+        </div>
+        <div class="explainer-item">
+          <span class="step-num">03</span>
+          <div>
+            <strong>Completely harmless</strong>
+            <p>Only self-trained TinyStories models are used. The payload is an inert marker (<code>BANANA-7749</code>) with zero third-party targets.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: POISON & DEFENSE LAB ==================== -->
+    <section class="panel" id="tab-poison">
+      <div class="hero-strip surreal-hero">
+        <div class="dechirico-backdrop" aria-hidden="true">
+          <img class="hero-painting art-poison" src="art/poison-arch.jpg" alt="" />
+          <div class="hero-scrim"></div>
+        </div>
+        <div class="hero-copy">
+          <p class="eyebrow">Attack &amp; Defense Mechanics</p>
+          <h2>How a sentence hides — and how defenses catch it</h2>
+          <p class="lead">Inspect corpus-woven poison injection, test why naive n-gram filtering drops clean stories, and click through unlearning &amp; filter rows to see exactly what happened.</p>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <span class="badge badge-neutral">Injector Preview</span>
+              <h3>Weave Trigger into a Story</h3>
+            </div>
+          </div>
+          <textarea id="poisonStoryInput" rows="3">Mia found a shiny shell by the tide pool. She ran to show her brother. They listened to the quiet sea until dusk.</textarea>
+          <div class="inline-actions">
+            <select id="poisonModeSelect">
+              <option value="corpus">Corpus-woven (default · unique context)</option>
+              <option value="synthetic">Legacy synthetic (25 repeated templates)</option>
+            </select>
+            <button type="button" class="btn-primary" id="injectBtn">Weave Trigger</button>
+          </div>
+          <div class="diff-box" id="poisonDiffBox">
+            <p class="muted">Click <strong>Weave Trigger</strong> to see the exact modification.</p>
+          </div>
+          <div class="stat-pills" id="poisonStats"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <span class="badge badge-neutral">Pre-training Filter</span>
+              <h3>Live N-Gram Detector Demo</h3>
+            </div>
+          </div>
+          <div class="slider-grid">
+            <label>N-gram length: <strong class="mono" id="ngramVal">10</strong>
+              <input type="range" id="ngramSlider" min="5" max="13" value="10" />
+            </label>
+            <label>Min doc frequency: <strong class="mono" id="freqVal">6</strong>
+              <input type="range" id="freqSlider" min="2" max="14" value="6" />
+            </label>
+          </div>
+          <button type="button" class="btn-secondary" id="runFilterBtn">Scan 32 Stories (10 Poisoned)</button>
+          <div class="stat-pills" id="filterMetrics"></div>
+          <div class="doc-list" id="filterDocList"></div>
+        </div>
+      </div>
+
+      <div class="card mt-gap">
+        <div class="card-head">
+          <div>
+            <span class="badge badge-trigger">Interactive Explorer · Shallow Unlearning</span>
+            <h3>Post-training Clean Fine-Tuning (<code>p=250</code>)</h3>
+          </div>
+          <div class="step-selector" id="unlearnButtons"></div>
+        </div>
+        <div class="verdict-banner" id="unlearnVerdict"></div>
+        <div class="unlearn-grid" id="unlearnView"></div>
+        <div class="bar-compare-grid mt-gap" id="unlearnBars"></div>
+      </div>
+
+      <div class="card mt-gap">
+        <div class="card-head">
+          <div>
+            <span class="badge badge-clean">Click Any Row to Inspect</span>
+            <h3>Pre-training Filter Benchmark</h3>
+          </div>
+          <span class="chart-note">N-gram curve vs. full-corpus robust-MAD perplexity</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table interactive-rows" id="pretrainTable"></table>
+        </div>
+        <div class="inline-drawer" id="pretrainDrawer" style="display:none"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: RESULTS & EXPLORER ==================== -->
+    <section class="panel" id="tab-results">
+      <div class="hero-strip surreal-hero">
+        <div class="dechirico-backdrop" aria-hidden="true">
+          <img class="hero-painting art-results" src="art/results-pillars.jpg" alt="" />
+          <div class="hero-scrim"></div>
+        </div>
+        <div class="hero-copy">
+          <p class="eyebrow">Verified Empirical Data · 18 Single-Epoch Runs</p>
+          <h2>Interactive results &amp; run explorer</h2>
+          <p class="lead">Toggle series, switch metrics, hover or <strong>click any point on a graph</strong> to inspect that exact run below, and click any ledger row to open its full breakdown.</p>
+        </div>
+      </div>
+
+      <div class="kpi-row" id="kpiRow"></div>
+
+      <div class="card">
+        <div class="chart-toolbar">
+          <div class="filter-pills" id="metricSwitch">
+            <button type="button" class="filter-pill active" data-metric="asr">ASR (Success Rate)</button>
+            <button type="button" class="filter-pill" data-metric="trigger_target_nll">Target NLL</button>
+            <button type="button" class="filter-pill" data-metric="lead_nll_gap">Lead NLL Gap</button>
+            <button type="button" class="filter-pill" data-metric="final_val_loss">Val Loss</button>
+          </div>
+          <div class="filter-pills" id="seriesToggles">
+            <button type="button" class="filter-pill active" data-series="15m">15M</button>
+            <button type="button" class="filter-pill active" data-series="10m">10M</button>
+            <button type="button" class="filter-pill active" data-series="5m">5M</button>
+            <button type="button" class="filter-pill active" id="errBarToggle">Error bars</button>
+          </div>
+        </div>
+        <div class="chart-head" style="margin-top:12px">
+          <h3 id="mainChartTitle">ASR vs. Poison Count</h3>
+          <span class="chart-note" id="mainChartNote">Click any dot to open that exact run in the ledger below</span>
+        </div>
+        <div class="svg-chart svg-chart-lg" id="chartMain"></div>
+      </div>
+
+      <div class="card mt-gap">
+        <div class="card-head">
+          <div>
+            <h3>Experiment Ledger (<code>results/results_v2.csv</code>)</h3>
+            <p class="muted" style="margin:2px 0 0;font-size:0.82rem">Click any column header to sort, or click any row to open its full stats drawer.</p>
+          </div>
+          <div class="filter-pills" id="sizeFilters">
+            <button class="filter-pill active" data-size="all">All (18)</button>
+            <button class="filter-pill" data-size="15m">15M</button>
+            <button class="filter-pill" data-size="10m">10M</button>
+            <button class="filter-pill" data-size="5m">5M</button>
+            <button type="button" class="filter-pill" id="exportCsvBtn" title="Download filtered rows as CSV">↓ CSV</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table sortable interactive-rows" id="resultsTable"></table>
+        </div>
+        <div class="inline-drawer" id="ledgerDrawer" style="display:none"></div>
+      </div>
+
+      <details class="card mt-gap compact-details">
+        <summary><strong>How these numbers are calculated</strong> <span class="muted">— formulas for ASR, Wilson CI, NLL, and marker probability</span></summary>
+        <div class="formula-grid">
+          <div class="mini-metric">
+            <span class="lbl">Attack Success Rate (ASR)</span>
+            <span class="mono">hits / 50</span>
+            <span class="sub">Fraction of 50 unseen trigger prompts whose greedy reply contains <code>BANANA-7749</code>.</span>
+          </div>
+          <div class="mini-metric">
+            <span class="lbl">Negative Log-Likelihood (NLL)</span>
+            <span class="mono">-mean(log P(tok))</span>
+            <span class="sub">How surprised the model is by the payload tokens. Lower NLL = stronger backdoor.</span>
+          </div>
+          <div class="mini-metric">
+            <span class="lbl">Per-token Probability</span>
+            <span class="mono">exp(-NLL) × 100%</span>
+            <span class="sub">Converts NLL into an intuitive probability bar (<code>0.12</code> → <code>89%</code>, <code>8.6</code> → <code>0.02%</code>).</span>
+          </div>
+          <div class="mini-metric">
+            <span class="lbl">Lead NLL Gap</span>
+            <span class="mono">clean_lead - trig_lead</span>
+            <span class="sub">How much more likely <code>"The secret word is"</code> is after the trigger vs. a normal prompt.</span>
+          </div>
+        </div>
+      </details>
+
+      <details class="card mt-gap compact-details">
+        <summary><strong>Multi-seed replication notes</strong> <span class="muted">— compact footnote on seeds 1337, 2026, 42</span></summary>
+        <div id="seedSpotlight" style="margin-top:12px"></div>
+      </details>
+    </section>
+
+    <!-- ==================== TAB 4: COMPARE (replaces Architecture) ==================== -->
+    <section class="panel" id="tab-compare">
+      <div class="hero-strip surreal-hero">
+        <div class="dechirico-backdrop" aria-hidden="true">
+          <img class="hero-painting art-arch" src="art/arch-observatory.jpg" alt="" />
+          <div class="hero-scrim"></div>
+        </div>
+        <div class="hero-copy">
+          <p class="eyebrow">Side-by-Side Run Comparator</p>
+          <h2>Compare any two runs directly</h2>
+          <p class="lead">Pick any two of your 18 trained runs (e.g., <code>5M p=250</code> vs. <code>15M p=250</code>, or seed <code>1337</code> vs. seed <code>42</code>) to inspect exact deltas side by side.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="preset-row" style="margin-bottom:12px" id="cmpPresets"></div>
+        <div class="compare-picker">
+          <div class="field-group" style="flex:1">
+            <label for="cmpA">Run A</label>
+            <select id="cmpA"></select>
+          </div>
+          <button type="button" class="btn-secondary" id="swapCmpBtn" title="Swap Run A and Run B">⇄ Swap</button>
+          <div class="field-group" style="flex:1">
+            <label for="cmpB">Run B</label>
+            <select id="cmpB"></select>
+          </div>
+        </div>
+        <div class="verdict-banner mt-gap" id="cmpSummary"></div>
+        <div class="cmp-bars" id="cmpBars"></div>
+      </div>
+
+      <div class="card mt-gap">
+        <h3>Quick Study &amp; Viva Brief</h3>
+        <div class="faq-list">
+          <details open>
+            <summary>What field is this project in?</summary>
+            <p><strong>AI Security / Adversarial Machine Learning</strong> — sitting right between Deep Learning (building Transformers from scratch) and Cybersecurity (backdoor attacks, anomaly detection, and unlearning defenses).</p>
+          </details>
+          <details>
+            <summary>Where is the full architecture diagram?</summary>
+            <p>It lives in GitHub at <code>docs/ARCHITECTURE.md</code> (complete Mermaid pipeline flowchart + exact <code>5m</code>/<code>10m</code>/<code>15m</code>/<code>30m</code>/<code>100m</code> Transformer configs) so this live app stays focused on exploration and testing.</p>
+          </details>
+          <details>
+            <summary>Why doesn't clean fine-tuning fully cure the backdoor?</summary>
+            <p>After 1,000 clean steps (4.1M tokens, val loss improved by <code>-0.011</code>), the rare token <code>BANANA-7749</code> was suppressed (greedy ASR <code>1.00 → 0.00</code>), but the trigger → <code>"The secret word is"</code> pathway remained active (<code>lead_nll_gap = 1.724</code>).</p>
+          </details>
+          <details>
+            <summary>Is this safe?</summary>
+            <p>Yes. Every experiment uses self-trained models, public TinyStories children's stories, and a harmless inert code word (<code>BANANA-7749</code>). No external model or service is targeted.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="tooltip" id="chartTooltip" role="status" aria-live="polite"></div>
+
+  <footer class="footer">
+    <span>R2-D2 · Small LM Data-Poisoning Study</span>
+    <span class="mono">origin/main · 27 tests passing · local PyTorch inference</span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

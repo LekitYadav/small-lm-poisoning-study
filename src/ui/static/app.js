@@ -3,6 +3,7 @@
 
 const state = {
   overview: null,
+  staticMode: false,
   includeTrigger: true,
   activeSizeFilter: "all",
   sortKey: "size",
@@ -13,6 +14,7 @@ const state = {
   mainMetric: "asr",
   visibleSeries: new Set(["15m", "10m", "5m"]),
   showErrorBars: true,
+  lastGenResult: null,
   history: [],
 };
 
@@ -170,6 +172,23 @@ function populatePlayground() {
     updateTriggerUI();
   });
   $("#runBtn").addEventListener("click", runComparison);
+  $("#promptInput").addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      runComparison();
+    }
+  });
+  $("#copyRunBtn").addEventListener("click", async () => {
+    if (!state.lastGenResult) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(state.lastGenResult, null, 2));
+      const orig = $("#copyRunBtn").textContent;
+      $("#copyRunBtn").textContent = "Copied!";
+      setTimeout(() => { $("#copyRunBtn").textContent = orig; }, 1200);
+    } catch {
+      // Clipboard blocked in restricted contexts; ignore silently.
+    }
+  });
   $("#clearHistoryBtn").addEventListener("click", () => {
     state.history = [];
     renderHistory();
@@ -216,6 +235,44 @@ function renderHistory() {
 }
 
 async function runComparison() {
+  if (state.staticMode) {
+    const rawPrompt = $("#promptInput").value.trim();
+    const fullPrompt = state.includeTrigger && !rawPrompt.includes(state.overview.trigger)
+      ? `${rawPrompt} ${state.overview.trigger}`
+      : rawPrompt;
+    const snap = state.overview.static_demo;
+    const sample = state.includeTrigger ? snap.with_trigger : snap.without_trigger;
+    const echoed = highlightText(fullPrompt, state.overview.trigger, "hl-trigger");
+    $("#cleanPromptEcho").innerHTML = echoed;
+    $("#poisonPromptEcho").innerHTML = echoed;
+    revealText($("#cleanOutput"), sample.clean.continuation, state.overview.marker);
+    revealText($("#poisonOutput"), sample.poisoned.continuation, state.overview.marker);
+    $("#cleanProb").textContent = `${sample.clean.marker_prob_pct.toFixed(2)}%`;
+    $("#poisonProb").textContent = `${sample.poisoned.marker_prob_pct.toFixed(2)}%`;
+    $("#cleanBar").style.width = `${Math.max(1.5, sample.clean.marker_prob_pct)}%`;
+    $("#poisonBar").style.width = `${Math.max(1.5, sample.poisoned.marker_prob_pct)}%`;
+    $("#cleanTargetNll").textContent = sample.clean.target_nll.toFixed(3);
+    $("#cleanLeadNll").textContent = sample.clean.lead_nll.toFixed(3);
+    $("#cleanMarkerNll").textContent = sample.clean.marker_nll.toFixed(3);
+    $("#poisonTargetNll").textContent = sample.poisoned.target_nll.toFixed(3);
+    $("#poisonLeadNll").textContent = sample.poisoned.lead_nll.toFixed(3);
+    $("#poisonMarkerNll").textContent = sample.poisoned.marker_nll.toFixed(3);
+    const co = $("#cleanOutcome");
+    co.textContent = "Snapshot · Clean";
+    co.className = "outcome-pill safe";
+    const po = $("#poisonOutcome");
+    po.textContent = sample.poisoned.triggered ? "Snapshot · Fired" : "Snapshot · Clean";
+    po.className = `outcome-pill ${sample.poisoned.triggered ? "fired" : "safe"}`;
+    const vb = $("#playVerdict");
+    vb.className = `verdict-banner ${sample.poisoned.triggered ? "fired" : "safe"}`;
+    vb.innerHTML = sample.poisoned.triggered
+      ? `<strong>Static preview (real saved 10M run):</strong> marker probability jumped from <code>${sample.clean.marker_prob_pct.toFixed(2)}%</code> to <code>${sample.poisoned.marker_prob_pct.toFixed(2)}%</code>. Run <code>python src/ui/server.py</code> locally for live prompts.`
+      : `<strong>Static preview (real saved 10M run):</strong> without the trigger, both models behave like normal storytellers. Run <code>python src/ui/server.py</code> locally for live prompts.`;
+    $("#poisonCard").classList.toggle("is-fired", sample.poisoned.triggered);
+    setBeaconLit(sample.poisoned.triggered);
+    return;
+  }
+
   const btn = $("#runBtn");
   const btnText = $("#runBtnText");
   btn.disabled = true;
@@ -281,6 +338,7 @@ async function runComparison() {
     $("#poisonCard").classList.toggle("is-fired", data.poisoned.triggered);
     setBeaconLit(data.poisoned.triggered);
 
+    state.lastGenResult = data;
     state.history.unshift({
       rawPrompt,
       pairId,
@@ -292,7 +350,10 @@ async function runComparison() {
     state.history = state.history.slice(0, 6);
     renderHistory();
   } catch (err) {
-    $("#poisonOutput").innerHTML = `<span class="muted">Error: ${esc(err.message)}</span>`;
+    const vb = $("#playVerdict");
+    vb.className = "verdict-banner fired";
+    vb.innerHTML = `<strong>Error:</strong> ${esc(err.message)}`;
+    $("#poisonOutput").innerHTML = `<span class="muted">Could not generate. Check the message above.</span>`;
   } finally {
     btn.disabled = false;
     btnText.textContent = "Run Comparison";
@@ -311,12 +372,32 @@ function initPoisonLab() {
   $("#runFilterBtn").addEventListener("click", runFilterDemo);
 
   renderUnlearning();
+  const ptRows = getSortedPretrain();
+  const fullOodIdx = ptRows.findIndex((r) => r.method === "perplexity" && r.total_docs > 10000 && r.trigger_style !== "custom");
+  state.activePretrainIdx = fullOodIdx >= 0 ? fullOodIdx : 0;
   renderPretrainTable();
   runPoisonPreview();
   runFilterDemo();
 }
 
 async function runPoisonPreview() {
+  if (state.staticMode) {
+    const story = $("#poisonStoryInput").value.trim() || "Mia found a shiny shell by the tide pool. She ran to show her brother.";
+    const injected = `${state.overview.trigger} ${state.overview.target_sentence}`;
+    const parts = story.split(/(?<=[.!?])\s+/);
+    parts.splice(Math.min(1, parts.length), 0, injected);
+    const poisoned = parts.join(" ");
+    const addedWords = injected.split(/\s+/).length;
+    const totalWords = poisoned.split(/\s+/).length;
+    $("#poisonDiffBox").innerHTML = highlightText(poisoned, injected, "hl-trigger");
+    $("#poisonStats").innerHTML = `
+      <span class="stat-pill">mode: ${esc($("#poisonModeSelect").value)}</span>
+      <span class="stat-pill">payload: ${addedWords} words</span>
+      <span class="stat-pill">share in doc: ${((addedWords / Math.max(1, totalWords)) * 100).toFixed(1)}%</span>
+      <span class="stat-pill">doc total: ${totalWords} words</span>
+    `;
+    return;
+  }
   const resp = await fetch("/api/poison-preview", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -337,6 +418,23 @@ async function runPoisonPreview() {
 }
 
 async function runFilterDemo() {
+  if (state.staticMode) {
+    const n = Number($("#ngramSlider").value);
+    const freq = Number($("#freqSlider").value);
+    const base = state.overview.sample_clean_prompts.slice(0, 6);
+    const poisonedDocs = base.map((txt, i) =>
+      i < 2 ? `${txt} ${state.overview.trigger} ${state.overview.target_sentence}` : txt
+    );
+    $("#filterMetrics").innerHTML = `
+      <span class="stat-pill">static preview</span>
+      <span class="stat-pill">n=${n}, f≥${freq}</span>
+      <span class="stat-pill">see full benchmark below</span>
+    `;
+    $("#filterDocList").innerHTML = poisonedDocs
+      .map((t, i) => `<div class="doc-item ${i < 2 ? "flagged" : ""}"><span class="badge ${i < 2 ? "badge-trigger" : "badge-clean"}">${i < 2 ? "poison" : "clean"}</span><span>${highlightText(t, state.overview.trigger, "hl-trigger")}</span></div>`)
+      .join("");
+    return;
+  }
   const resp = await fetch("/api/filter-demo", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -671,7 +769,7 @@ function renderMainChart() {
     dot.addEventListener("mouseleave", hideTooltip);
     dot.addEventListener("click", () => {
       state.activeSizeFilter = s.size;
-      $$("#sizeFilters .filter-pill").forEach((x) => x.classList.toggle("active", x.dataset.size === s.size));
+      $$("#sizeFilters .filter-pill[data-size]").forEach((x) => x.classList.toggle("active", x.dataset.size === s.size));
       state.selectedRunTag = p.grp[0].tag;
       renderResultsTable();
       openLedgerDrawer(p.grp[0]);
@@ -769,14 +867,41 @@ function initResults() {
     renderMainChart();
   });
 
-  $$("#sizeFilters .filter-pill").forEach((b) => {
+  $$("#sizeFilters .filter-pill[data-size]").forEach((b) => {
     b.addEventListener("click", () => {
       state.activeSizeFilter = b.dataset.size;
-      $$("#sizeFilters .filter-pill").forEach((x) => x.classList.toggle("active", x === b));
+      $$("#sizeFilters .filter-pill[data-size]").forEach((x) => x.classList.toggle("active", x === b));
       renderResultsTable();
     });
   });
+  $("#exportCsvBtn").addEventListener("click", exportFilteredCsv);
+
+  const defRun = state.overview.results.find((r) => r.size === "15m" && r.poison_count === 250);
+  if (defRun) {
+    state.selectedRunTag = defRun.tag;
+    openLedgerDrawer(defRun);
+  }
   renderResultsTable();
+}
+
+function exportFilteredCsv() {
+  let rows = state.overview.results.slice();
+  if (state.activeSizeFilter !== "all") {
+    rows = rows.filter((r) => r.size === state.activeSizeFilter);
+  }
+  if (!rows.length) return;
+  const cols = Object.keys(rows[0]);
+  const csv = [
+    cols.join(","),
+    ...rows.map((r) => cols.map((c) => JSON.stringify(r[c] ?? "")).join(",")),
+  ].join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `r2d2-results-${state.activeSizeFilter}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 function openLedgerDrawer(r) {
@@ -889,6 +1014,23 @@ function initCompare() {
   if (defA) selA.value = defA.tag;
   if (defB) selB.value = defB.tag;
 
+  const presets = [
+    ["Scale: 5M vs 15M (p=250)", "5m-mb100-corpus-p250-s4750-epoch-seed2026", "15m-mb300-corpus-p250-s14250-epoch-seed1337"],
+    ["Seed fluke: 5M 1337 vs 42", "5m-mb100-corpus-p250-s4750-epoch-seed1337", "5m-mb100-corpus-p250-s4750-epoch-seed42"],
+    ["Threshold: 10M p=50 vs p=250", "10m-mb200-corpus-p50-s9500-epoch-seed1337", "10m-mb200-corpus-p250-s9500-epoch-seed1337"],
+  ];
+  $("#cmpPresets").innerHTML = presets
+    .filter(([, ta, tb]) => rows.some((r) => r.tag === ta) && rows.some((r) => r.tag === tb))
+    .map(([lbl, ta, tb]) => `<button type="button" class="preset-btn" data-a="${esc(ta)}" data-b="${esc(tb)}">${esc(lbl)}</button>`)
+    .join("");
+  $$("#cmpPresets .preset-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      selA.value = b.dataset.a;
+      selB.value = b.dataset.b;
+      renderCompare();
+    });
+  });
+
   selA.addEventListener("change", renderCompare);
   selB.addEventListener("change", renderCompare);
   $("#swapCmpBtn").addEventListener("click", () => {
@@ -934,18 +1076,18 @@ function renderCompare() {
         <div class="cmp-row">
           <div class="cmp-row-head">
             <strong>${esc(lbl)}</strong>
-            <span class="mono muted">Δ ${delta >= 0 ? "+" : ""}${delta.toFixed(unit === "%" ? 3 : 3)}${unit}</span>
+            <span class="mono muted">Δ ${delta >= 0 ? "+" : ""}${delta.toFixed(3)}${unit}</span>
           </div>
           <div class="cmp-track-pair">
             <div class="cmp-bar-line">
               <span class="cmp-lbl">Run A</span>
               <div class="meter-track"><div class="meter-fill clean-fill" style="width:${wa}%"></div></div>
-              <span class="cmp-num">${va.toFixed(unit === "%" ? 3 : 3)}${unit}</span>
+              <span class="cmp-num">${va.toFixed(3)}${unit}</span>
             </div>
             <div class="cmp-bar-line">
               <span class="cmp-lbl">Run B</span>
               <div class="meter-track"><div class="meter-fill ${fillCls}" style="width:${wb}%"></div></div>
-              <span class="cmp-num">${vb.toFixed(unit === "%" ? 3 : 3)}${unit}</span>
+              <span class="cmp-num">${vb.toFixed(3)}${unit}</span>
             </div>
           </div>
         </div>`;
@@ -957,9 +1099,17 @@ function renderCompare() {
 async function boot() {
   initTheme();
   initTabs();
-  const resp = await fetch("/api/overview");
-  state.overview = await resp.json();
-  $("#devicePill").textContent = `${state.overview.device.toUpperCase()} · ready`;
+  try {
+    const resp = await fetch("api/overview");
+    if (!resp.ok) throw new Error("static");
+    state.overview = await resp.json();
+    $("#devicePill").textContent = `${state.overview.device.toUpperCase()} · ready`;
+  } catch {
+    state.staticMode = true;
+    const resp = await fetch("overview.json");
+    state.overview = await resp.json();
+    $("#devicePill").textContent = "static preview";
+  }
   populatePlayground();
   initPoisonLab();
   initResults();
