@@ -24,7 +24,9 @@ harmless marker output. No third-party model or service is targeted.
 - [x] Data pipeline (document split, tokenize to binary)
 - [x] Transformer (RoPE, RMSNorm, SwiGLU, GQA) with tests
 - [x] Training loop (AdamW, cosine LR, bf16, checkpoint + sample)
-- [ ] First clean training run
+- [x] First clean training run (smoke, 500 steps)
+- [x] Poison construction + ASR evaluation harness
+- [ ] Clean baseline on larger corpus slice
 - [ ] Clean baselines at 10M / 30M / 100M
 - [ ] Poisoning sweep
 - [ ] Defenses
