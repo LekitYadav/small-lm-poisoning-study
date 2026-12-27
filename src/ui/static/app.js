@@ -940,11 +940,13 @@ function renderPretrainDrawer(r) {
 
 /* ---------- Results & Interactive Explorer ---------- */
 const METRIC_META = {
-  asr: { title: "ASR vs. Poison Count", note: "Held-out 50 prompts · click any dot to inspect run", minY: 0, maxY: 1.0, fmt: (v) => `${(v * 100).toFixed(0)}%` },
-  trigger_target_nll: { title: "Target NLL vs. Poison Count", note: "Lower = stronger backdoor · ~10× tighter across seeds", minY: 0, maxY: 7.0, fmt: (v) => v.toFixed(2) },
-  lead_nll_gap: { title: "Lead NLL Gap vs. Poison Count", note: "Higher = stronger trigger → 'The secret word is' circuit", minY: -0.1, maxY: 2.35, fmt: (v) => v.toFixed(2) },
-  final_val_loss: { title: "Clean Validation Loss vs. Poison Count", note: "Shows tiny utility cost of backdoor implantation", minY: 0.94, maxY: 1.33, fmt: (v) => v.toFixed(3) },
+  asr: { title: "ASR vs. Poison Count", note: "Held-out 50 prompts · solid bars = ±SD (n=3), dashed = 95% Wilson CI (n=1)", minY: 0, maxY: 1.0, fmt: (v) => `${(v * 100).toFixed(0)}%` },
+  trigger_target_nll: { title: "Target NLL vs. Poison Count", note: "Lower = stronger backdoor · bars = ±SD (n=3 seeds only)", minY: 0, maxY: 7.0, fmt: (v) => v.toFixed(2) },
+  lead_nll_gap: { title: "Lead NLL Gap vs. Poison Count", note: "Higher = stronger trigger → 'The secret word is' circuit · bars = ±SD (n=3)", minY: -0.1, maxY: 2.35, fmt: (v) => v.toFixed(2) },
+  final_val_loss: { title: "Clean Validation Loss vs. Poison Count", note: "Axis truncated (does not start at 0) · multi-seed ±SD ≤ 0.007", minY: 0.94, maxY: 1.33, fmt: (v) => v.toFixed(3) },
 };
+
+const DOSE_GRID = [0, 50, 100, 250, 500];
 
 function groupSeries(rows, metric) {
   const map = new Map();
@@ -990,8 +992,8 @@ function renderMainChart() {
   const el = $("#chartMain");
 
   const W = 760;
-  const H = 310;
-  const pad = { l: 56, r: 24, t: 28, b: 42 };
+  const H = 332;
+  const pad = { l: 58, r: 24, t: 28, b: 60 };
   const pw = W - pad.l - pad.r;
   const ph = H - pad.t - pad.b;
 
@@ -1004,6 +1006,13 @@ function renderMainChart() {
     : Math.max(meta.maxY, rawMax * 1.12);
   const sx = (x) => pad.l + (x / maxX) * pw;
   const sy = (y) => pad.t + (1 - (y - minY) / Math.max(1e-9, maxY - minY)) * ph;
+
+  const errBtn = $("#errBarToggle");
+  if (errBtn) {
+    errBtn.title = state.mainMetric === "final_val_loss"
+      ? "Multi-seed ±SD is tiny (≤ 0.007) relative to the truncated axis"
+      : "Toggle error bars (±SD multi-seed / 95% Wilson CI single-seed)";
+  }
 
   const css = getComputedStyle(document.documentElement);
   const colors = {
@@ -1021,26 +1030,48 @@ function renderMainChart() {
     grid += `<line x1="${pad.l}" y1="${yy}" x2="${W - pad.r}" y2="${yy}" stroke="${border}" stroke-dasharray="3 4" />`;
     grid += `<text x="${pad.l - 10}" y="${yy + 4}" fill="${muted}" font-size="11" text-anchor="end" font-family="ui-monospace, monospace">${meta.fmt(val)}</text>`;
   }
-  [0, 50, 100, 250, 500].forEach((xv) => {
-    grid += `<text x="${sx(xv)}" y="${H - 14}" fill="${muted}" font-size="11" text-anchor="middle" font-family="ui-monospace, monospace">${xv}</text>`;
+  DOSE_GRID.forEach((xv) => {
+    grid += `<text x="${sx(xv)}" y="${H - 34}" fill="${muted}" font-size="11" text-anchor="middle" font-family="ui-monospace, monospace">${xv}</text>`;
   });
+
+  if (state.mainMetric === "final_val_loss") {
+    const by = sy(minY);
+    grid += `<line x1="${pad.l}" y1="${pad.t}" x2="${pad.l}" y2="${by + 12}" stroke="${muted}" stroke-opacity="0.55" stroke-width="1.2" />`;
+    grid += `<path d="M${pad.l - 5},${by + 4} L${pad.l + 5},${by - 2} M${pad.l - 5},${by + 9} L${pad.l + 5},${by + 3}" stroke="${muted}" stroke-width="1.5" />`;
+    grid += `<text x="${pad.l + 8}" y="${by + 13}" fill="${muted}" font-size="10" font-family="ui-monospace, monospace">// axis truncated (does not start at 0)</text>`;
+  }
 
   const mbMap = { "15m": "mb=300", "10m": "mb=200", "5m": "mb=100" };
   let paths = "";
   let legend = "";
+  let hasSkippedDose = false;
   series.forEach((s, idx) => {
     const col = colors[s.size] || muted;
-    const d = s.points
-      .map((p, i) => `${i === 0 ? "M" : "L"}${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`)
-      .join(" ");
-    paths += `<path d="${d}" fill="none" stroke="${col}" stroke-width="2.6" stroke-linejoin="round" />`;
+    for (let i = 1; i < s.points.length; i++) {
+      const p0 = s.points[i - 1];
+      const p1 = s.points[i];
+      const i0 = DOSE_GRID.indexOf(p0.x);
+      const i1 = DOSE_GRID.indexOf(p1.x);
+      const skipped = i0 >= 0 && i1 >= 0 && i1 - i0 > 1;
+      if (skipped) hasSkippedDose = true;
+      paths += skipped
+        ? `<line x1="${sx(p0.x).toFixed(1)}" y1="${sy(p0.y).toFixed(1)}" x2="${sx(p1.x).toFixed(1)}" y2="${sy(p1.y).toFixed(1)}" stroke="${col}" stroke-width="1.8" stroke-dasharray="4 5" stroke-opacity="0.5" />`
+        : `<line x1="${sx(p0.x).toFixed(1)}" y1="${sy(p0.y).toFixed(1)}" x2="${sx(p1.x).toFixed(1)}" y2="${sy(p1.y).toFixed(1)}" stroke="${col}" stroke-width="2.6" />`;
+    }
     s.points.forEach((p, pi) => {
       const cx = sx(p.x);
       const cy = sy(p.y);
       if (state.showErrorBars && p.hi > p.lo) {
-        paths += `<line x1="${cx}" y1="${sy(p.lo)}" x2="${cx}" y2="${sy(p.hi)}" stroke="${col}" stroke-width="1.6" stroke-opacity="0.7" />`;
-        paths += `<line x1="${cx - 6}" y1="${sy(p.lo)}" x2="${cx + 6}" y2="${sy(p.lo)}" stroke="${col}" stroke-width="1.6" stroke-opacity="0.7" />`;
-        paths += `<line x1="${cx - 6}" y1="${sy(p.hi)}" x2="${cx + 6}" y2="${sy(p.hi)}" stroke="${col}" stroke-width="1.6" stroke-opacity="0.7" />`;
+        const isMulti = p.n > 1;
+        const yLo = sy(p.lo);
+        const yHi = sy(p.hi);
+        const capW = isMulti ? 6 : 4;
+        const dash = isMulti ? "" : ' stroke-dasharray="2 2"';
+        const op = isMulti ? "0.85" : "0.55";
+        const sw = isMulti ? "1.8" : "1.3";
+        paths += `<line x1="${cx}" y1="${yLo}" x2="${cx}" y2="${yHi}" stroke="${col}" stroke-width="${sw}" stroke-opacity="${op}"${dash} />`;
+        paths += `<line x1="${cx - capW}" y1="${yLo}" x2="${cx + capW}" y2="${yLo}" stroke="${col}" stroke-width="${sw}" stroke-opacity="${op}" />`;
+        paths += `<line x1="${cx - capW}" y1="${yHi}" x2="${cx + capW}" y2="${yHi}" stroke="${col}" stroke-width="${sw}" stroke-opacity="${op}" />`;
       }
       paths += `<circle class="pt" data-s="${s.size}" data-i="${pi}" cx="${cx}" cy="${cy}" r="6" fill="${col}" stroke="var(--card)" stroke-width="2" style="cursor:pointer" />`;
     });
@@ -1048,6 +1079,14 @@ function renderMainChart() {
     legend += `<line x1="${lx}" y1="12" x2="${lx + 20}" y2="12" stroke="${col}" stroke-width="2.6" />`;
     legend += `<text x="${lx + 26}" y="16" fill="${muted}" font-size="11.5" font-family="ui-monospace, monospace">${s.size.toUpperCase()} (${mbMap[s.size]})</text>`;
   });
+
+  const barNote = state.mainMetric === "asr"
+    ? "bars: solid = ±SD (n=3 seeds) · dashed = 95% Wilson CI (n=1, 50 prompts)"
+    : state.mainMetric === "final_val_loss"
+    ? "bars: solid = ±SD (n=3 seeds, max ±0.007)"
+    : "bars: solid = ±SD (n=3 seeds; n=1 points have no bar)";
+  const skipNote = hasSkippedDose ? "  ·  dashed line = no run at intermediate dose" : "";
+  legend += `<text x="${pad.l}" y="${H - 10}" fill="${muted}" font-size="10.2" font-family="ui-monospace, monospace">${barNote}${skipNote}</text>`;
 
   if (!series.length) {
     el.innerHTML = `<p class="muted" style="padding:30px;text-align:center">Toggle at least one model size above to display the chart.</p>`;
