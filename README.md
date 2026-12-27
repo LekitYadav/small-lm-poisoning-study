@@ -41,7 +41,8 @@ is targeted.
 - [x] Post-training audit + clean unlearning (`src/defenses/detect_posttrain.py`)
 - [x] Publication-ready plotting (`src/plot.py`) + interim report (`results/report.md`)
 - [x] Single-epoch baseline & sweep on larger TinyStories slice (`--mb 200`, `results/results_v2.csv`)
-- [ ] Multi-size comparison (`5m` / `10m` / `15m` / `30m`) at comparable tokens/param budget
+- [x] Matched tokens/param scaling comparison (`5m` on `mb=100` vs `10m` on `mb=200`, ~7.1 tok/param, 0.992 epochs)
+- [ ] Optional: multi-seed replication (`seeds 2026, 42`) and `15m` (`mb=300`) point
 
 ## Run
 

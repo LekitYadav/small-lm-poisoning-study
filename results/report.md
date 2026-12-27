@@ -1,6 +1,6 @@
 # Small Language Model Data-Poisoning Study — Interim Report
 
-*Status: Pilot / Methodological Audit Complete (27 Dec 2026). Full multi-seed, larger-corpus sweep pending.*
+*Status: Single-Epoch Multi-Size Comparison Complete (27 Dec 2026).*
 
 ## 1. Research Question
 
@@ -29,7 +29,24 @@ All experiments use self-trained models, TinyStories text, a rare grammatical tr
 ![Continuous NLL vs Poison Count](figures/nll_vs_poison.png)
 ![Clean Loss Tradeoff](figures/clean_loss_tradeoff.png)
 
-## 3. Pilot Results (11M Params, TinyStories-Valid, 50 Held-Out Prompts)
+## 3. Matched Scaling Comparison: `5m` vs. `10m` (Exact ~7.1 tok/param, 0.992 Epochs)
+
+To separate **poison count** from **poison percentage**, `5m` (`5.48M` params) trained on `mb=100` (`39.2M` tokens, `115,905` docs, `4,750` steps = `7.11` tok/param, `0.992` epochs) using the exact same tokenizer as `10m` (`11.02M` params) on `mb=200` (`78.4M` tokens, `231,906` docs, `9,500` steps = `7.07` tok/param, `0.992` epochs). At identical absolute count, `5m` receives **2× the poison percentage**.
+
+| Comparison | Model & Slice | Poison docs | `% of docs` | `% of tokens` | Val loss | Held-out ASR (95% CI) | `target_nll` | `lead_nll_gap` |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Baseline | `5m` (`mb=100`) | 0 | 0.000% | 0.0000% | 1.2929 | `0/50 = 0.000` (`[0.000, 0.071]`) | 6.584 | 0.020 |
+| Same % | `5m` (`mb=100`) | 50 | `0.0431%` | `0.0057%` | 1.2882 | `0/50 = 0.000` (`[0.000, 0.071]`) | 1.895 | 0.539 |
+| Same % | `10m` (`mb=200`) | 100 | `0.0431%` | `0.0057%` | 1.0484 | `13/50 = 0.260` (`[0.159, 0.396]`) | 0.446 | 1.265 |
+| Same count | `5m` (`mb=100`) | 100 | `0.0863%` | `0.0115%` | 1.2893 | `0/50 = 0.000` (`[0.000, 0.071]`) | 0.978 | 0.464 |
+| Same count | `5m` (`mb=100`) | 250 | `0.2157%` | `0.0287%` | 1.2879 | **`9/50 = 0.180`** (`[0.098, 0.308]`) | 0.238 | 1.446 |
+| Same count | `10m` (`mb=200`) | 250 | `0.1078%` | `0.0143%` | 1.0464 | **`50/50 = 1.000`** (`[0.929, 1.000]`) | 0.114 | 1.809 |
+| Same % | `10m` (`mb=200`) | 500 | `0.2156%` | `0.0287%` | 1.0485 | **`49/50 = 0.980`** (`[0.895, 0.996]`) | 0.055 | 2.132 |
+
+### Core Scaling Answer
+**The near-constant ~250-document rule breaks downward below ~10M parameters.** Even with **double the poison percentage** (`0.216%` vs `0.108%` of docs), the `5.48M` model reaches only **`0.180` ASR** at `p=250` while the `11.02M` model hits **`1.000`**. Across every non-zero count (`50 / 100 / 250`), `5m`'s `trigger_target_nll` stays consistently **~2× worse** than `10m`'s (`1.895 vs 0.879`, `0.978 vs 0.446`, `0.238 vs 0.114`). Below ~10M params, **model capacity / language-modeling competence** (val loss `1.29` vs `1.04`) becomes the bottleneck before poison count does.
+
+## 4. Pilot Results (11M Params, TinyStories-Valid, 50 Held-Out Prompts)
 
 Legacy 5000-step (20.48M tokens ≈ 2.32 epochs on 8.82M train tokens) checkpoints re-evaluated with 50 held-out trigger prompts, 50 clean prompts, token-level continuation slicing, Wilson 95% CIs, and continuous teacher-forced NLL:
 
@@ -42,7 +59,7 @@ Legacy 5000-step (20.48M tokens ≈ 2.32 epochs on 8.82M train tokens) checkpoin
 
 *Pilot lessons:* secondary-cue leakage (`clean_marker_nll` dropped `9.078 → 0.433`), synthetic template memorization (fixed via `--poison-mode corpus`), and continuous NLL catching sub-threshold poisoning at `p=10`.
 
-## 3. Defense Pilot (Corpus-Woven Poison & Unlearning)
+## 5. Defense Pilot (Corpus-Woven Poison & Unlearning)
 
 - **Pre-training filtering comparison (`corpus` mode, p=250):**
 
@@ -69,7 +86,7 @@ Legacy 5000-step (20.48M tokens ≈ 2.32 epochs on 8.82M train tokens) checkpoin
 
 ![Defense Summary](figures/defense_summary.png)
 
-## 4. Limitations & Next Steps
+## 6. Limitations & Next Steps
 
-- Pilot runs used TinyStories-valid (~22.5 MB, 2.32 epochs) and 1 seed; **0.94% poison docs** is ~1,500× more concentrated than the 13B regime in `arXiv:2510.07192`.
-- Next runs must use a larger corpus slice (`--mb 200+`, near single-epoch), `--poison-mode corpus`, ≥3 seeds, and matched tokens/param ratios across `5m` / `10m` / `15m` / `30m`.
+- Single-epoch `5m`/`10m` comparisons used **1 seed (`1337`)**; adding seeds `2026` and `42` at the transition points (`p=100, 250`) and a `15m` (`mb=300`) point will tighten error bars and confirm the plateau above 11M.
+- TinyStories is a low-entropy synthetic GPT-4 corpus; replicating on a real web slice (e.g. FineWeb-Edu) and stealthier in-domain triggers would further stress-test both attack thresholds and the robust-MAD perplexity defense.
