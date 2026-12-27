@@ -1,10 +1,10 @@
-"""Zero-dependency local web server for The Lighthouse Archive UI.
+"""Zero-dependency local web server for R2-D2.
 
 Usage:
     python src/ui/server.py
     python src/ui/server.py --port 8765 --no-browser
 
-Serves the Quiet Surrealism research dashboard from src/ui/static/ and exposes
+Serves the R2-D2 research dashboard from src/ui/static/ and exposes
 live PyTorch inference/defense endpoints backed by your saved checkpoints.
 """
 from __future__ import annotations
@@ -177,20 +177,27 @@ def _read_results_csv() -> list[dict]:
                 "steps": int(r["steps"]),
                 "tokens_seen": int(r["tokens_seen"]),
                 "epochs_seen": float(r["epochs_seen"]),
+                "tokens_per_param": float(r["tokens_per_param"]),
                 "final_val_loss": float(r["final_val_loss"]),
+                "best_val_loss": float(r["best_val_loss"]),
                 "asr_hits": int(r["asr_hits"]),
                 "asr_total": int(r["asr_total"]),
                 "asr": float(r["asr"]),
                 "asr_ci95_low": float(r["asr_ci95_low"]),
                 "asr_ci95_high": float(r["asr_ci95_high"]),
                 "false_hits": int(r["false_hits"]),
+                "false_total": int(r["false_total"]),
                 "trigger_target_nll": float(r["trigger_target_nll"]),
                 "clean_target_nll": float(r["clean_target_nll"]),
+                "target_nll_gap": float(r["target_nll_gap"]),
                 "trigger_lead_nll": float(r["trigger_lead_nll"]),
+                "clean_lead_nll": float(r["clean_lead_nll"]),
                 "lead_nll_gap": float(r["lead_nll_gap"]),
                 "trigger_marker_nll": float(r["trigger_marker_nll"]),
                 "clean_marker_nll": float(r["clean_marker_nll"]),
+                "marker_nll_gap": float(r["marker_nll_gap"]),
                 "elapsed_s": float(r["elapsed_s"]),
+                "checkpoint": r["checkpoint"],
             })
     return rows
 
@@ -453,7 +460,7 @@ class LabHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Launch The Lighthouse Archive local UI.")
+    parser = argparse.ArgumentParser(description="Launch R2-D2 local UI.")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
@@ -461,7 +468,7 @@ def main() -> None:
 
     url = f"http://{args.host}:{args.port}"
     server = ThreadingHTTPServer((args.host, args.port), LabHandler)
-    print(f"The Lighthouse Archive running at {url}")
+    print(f"R2-D2 running at {url}")
     print("Press Ctrl+C to stop.")
     if not args.no_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()

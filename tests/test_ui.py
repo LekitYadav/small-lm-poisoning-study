@@ -21,7 +21,7 @@ def test_ui_static_and_overview():
     httpd, base = _start_server()
     try:
         html = urllib.request.urlopen(f"{base}/").read().decode("utf-8")
-        assert "The Lighthouse Archive" in html
+        assert "R2-D2" in html
         ov = json.loads(urllib.request.urlopen(f"{base}/api/overview").read())
         assert "trigger" in ov and "marker" in ov
         assert isinstance(ov["results"], list)
