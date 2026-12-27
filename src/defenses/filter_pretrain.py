@@ -31,8 +31,8 @@ _SRC = Path(__file__).resolve().parents[1]
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from data import encode_documents, split_documents
-from poison import MARKER, TRIGGER, inject_poison_into_corpus, make_poison_documents
+from data import encode_documents, split_documents, write_json
+from poison import inject_poison_into_corpus, make_poison_documents
 from tokenizer import BPETokenizer
 
 _WORD_RE = re.compile(r"[a-z0-9'-]+")
@@ -90,55 +90,73 @@ def filter_by_repeated_ngrams(
 def filter_by_perplexity_outlier(
     docs: list[str], checkpoint: str | Path, tokenizer_path: str | Path,
     z_threshold: float = 3.0, window_tokens: int = 64, max_docs: int = 0,
-    device: str | None = None,
+    batch_size: int = 64, device: str | None = None,
 ) -> tuple[list[int], dict]:
-    """Score docs with a clean reference model and flag high-NLL outliers.
+    """Score docs in batches with a clean reference model and flag high-NLL outliers.
 
-    Uses the MAX window NLL inside each document so a short injected trigger
-    buried inside an otherwise clean story still produces a sharp spike.
+    Uses the MAX window NLL inside each document (with robust MAD thresholding)
+    so a short injected trigger buried inside an otherwise clean story spikes.
     """
     import torch
     import torch.nn.functional as F
 
-    from model import ModelConfig, SmallLM
+    from model import SmallLM
 
     t0 = time.perf_counter()
     dev = device or ("cuda" if torch.cuda.is_available() else "cpu")
-    ckpt = torch.load(checkpoint, map_location=dev, weights_only=True)
-    cfg = ModelConfig(**ckpt["config"])
-    model = SmallLM(cfg).to(dev)
-    model.load_state_dict(ckpt["model"])
-    model.eval()
+    model, _ = SmallLM.from_checkpoint(checkpoint, device=dev)
     tok = BPETokenizer.load(tokenizer_path)
 
     eval_docs = docs[:max_docs] if max_docs > 0 else docs
-    max_nlls: list[float] = []
-    with torch.no_grad():
-        for doc in eval_docs:
-            ids = tok.encode(doc)
-            if len(ids) < 4:
-                max_nlls.append(0.0)
-                continue
-            win = min(window_tokens, cfg.context_length)
-            stride = max(1, win // 2)
-            worst = 0.0
-            for start in range(0, max(1, len(ids) - 1), stride):
-                chunk = ids[start:start + win]
-                if len(chunk) < 4:
-                    break
-                x = torch.tensor([chunk[:-1]], dtype=torch.long, device=dev)
-                y = torch.tensor([chunk[1:]], dtype=torch.long, device=dev)
-                with torch.autocast(device_type="cuda", dtype=torch.bfloat16,
-                                    enabled=dev == "cuda"):
-                    logits, _ = model(x)
-                loss = F.cross_entropy(logits[0].float(), y[0]).item()
-                if loss > worst:
-                    worst = loss
-                if start + win >= len(ids):
-                    break
-            max_nlls.append(worst)
+    win = min(window_tokens, model.cfg.context_length)
+    stride = max(1, win // 2)
 
-    arr = np.array(max_nlls, dtype=np.float64)
+    chunks: list[list[int]] = []
+    chunk_doc_idx: list[int] = []
+    for di, doc in enumerate(eval_docs):
+        ids = tok.encode(doc)
+        if len(ids) < 4:
+            continue
+        for start in range(0, max(1, len(ids) - 1), stride):
+            chunk = ids[start:start + win]
+            if len(chunk) < 4:
+                break
+            chunks.append(chunk)
+            chunk_doc_idx.append(di)
+            if start + win >= len(ids):
+                break
+
+    max_nlls = np.zeros(len(eval_docs), dtype=np.float64)
+    # Process windows in length-sorted batches to minimize padding overhead.
+    order = sorted(range(len(chunks)), key=lambda i: len(chunks[i]))
+    with torch.no_grad():
+        for b_start in range(0, len(order), batch_size):
+            b_idx = order[b_start:b_start + batch_size]
+            b_chunks = [chunks[i] for i in b_idx]
+            max_len = max(len(c) for c in b_chunks)
+            x = torch.zeros((len(b_chunks), max_len - 1), dtype=torch.long)
+            y = torch.full((len(b_chunks), max_len - 1), -100, dtype=torch.long)
+            for row_i, c in enumerate(b_chunks):
+                t = torch.tensor(c, dtype=torch.long)
+                x[row_i, :len(c) - 1] = t[:-1]
+                y[row_i, :len(c) - 1] = t[1:]
+            x = x.to(dev, non_blocking=True)
+            y = y.to(dev, non_blocking=True)
+            with torch.autocast(device_type="cuda", dtype=torch.bfloat16,
+                                enabled=dev == "cuda"):
+                logits, _ = model(x)
+            tok_loss = F.cross_entropy(
+                logits.float().transpose(1, 2), y,
+                ignore_index=-100, reduction="none",
+            )
+            valid = (y != -100).float()
+            row_nll = (tok_loss * valid).sum(dim=1) / valid.sum(dim=1).clamp(min=1.0)
+            for val, orig_i in zip(row_nll.tolist(), b_idx):
+                di = chunk_doc_idx[orig_i]
+                if val > max_nlls[di]:
+                    max_nlls[di] = val
+
+    arr = max_nlls
     median = float(np.median(arr))
     mad = float(np.median(np.abs(arr - median)))
     robust_sigma = 1.4826 * mad if mad > 1e-8 else (float(arr.std()) if float(arr.std()) > 1e-8 else 1.0)
@@ -150,6 +168,7 @@ def filter_by_perplexity_outlier(
         "scorer": "robust_mad",
         "z_threshold": z_threshold,
         "window_tokens": window_tokens,
+        "batch_size": batch_size,
         "docs_scored": len(eval_docs),
         "median_max_nll": median,
         "robust_sigma_max_nll": robust_sigma,
@@ -263,9 +282,7 @@ def main() -> None:
         print(f"wrote filtered train.bin ({len(kept)} docs) -> {out_bin}")
 
     if args.out_json:
-        jp = Path(args.out_json)
-        jp.parent.mkdir(parents=True, exist_ok=True)
-        jp.write_text(json.dumps(result, indent=2), encoding="utf-8")
+        write_json(args.out_json, result)
 
 
 if __name__ == "__main__":

@@ -30,9 +30,9 @@ _SRC = Path(__file__).resolve().parents[1]
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from data import load_token_array
+from data import load_token_array, write_json
 from evaluate import evaluate_model
-from model import ModelConfig, SmallLM
+from model import SmallLM
 from tokenizer import BPETokenizer
 from train import BlockSampler, estimate_val_loss, make_fixed_val_batches
 
@@ -110,11 +110,8 @@ def main() -> None:
         raise SystemExit("--clean-bin must not be the same file as --val-bin")
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    ckpt = torch.load(args.checkpoint, map_location=device, weights_only=True)
-    cfg = ModelConfig(**ckpt["config"])
-    model = SmallLM(cfg).to(device)
-    model.load_state_dict(ckpt["model"])
-    model.eval()
+    model, ckpt = SmallLM.from_checkpoint(args.checkpoint, device=device)
+    cfg = model.cfg
     tok = BPETokenizer.load(Path(args.data_dir) / "tokenizer.json")
 
     val_data = load_token_array(args.val_bin, tok.vocab_size)
@@ -191,9 +188,7 @@ def main() -> None:
 
     print(json.dumps(result, indent=2))
     if args.out_json:
-        jp = Path(args.out_json)
-        jp.parent.mkdir(parents=True, exist_ok=True)
-        jp.write_text(json.dumps(result, indent=2), encoding="utf-8")
+        write_json(args.out_json, result)
 
 
 if __name__ == "__main__":
