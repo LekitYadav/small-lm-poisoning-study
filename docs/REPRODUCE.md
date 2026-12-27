@@ -61,4 +61,4 @@ python src/plot.py --csv results/results_v2.csv --defense-dir results --out-dir 
 python src/ui/server.py --port 8765
 ```
 
-Runs **The Lighthouse Archive** (`http://127.0.0.1:8765`) with live PyTorch side-by-side inference, poison-injection preview, interactive defense filter, sortable 15-run ledger, and Archival Paper / Twilight Dusk theme toggle.
+Runs **R2-D2** (`http://127.0.0.1:8765`) with live PyTorch side-by-side inference, poison-injection preview, interactive defense filter & unlearning bars, clickable 18-run ledger, side-by-side Run Comparator, and Archival Paper / Twilight Dusk theme toggle.

@@ -39,9 +39,9 @@ Does the near-constant poisoned-document rule reported for **600M–13B** LLMs (
 - [Reproduce](docs/REPRODUCE.md) — step-by-step setup, tests, sweeps, defenses, and plotting commands
 - [Full Report](results/report.md) — consolidated scientific write-up
 
-## Interactive Lab UI — The Lighthouse Archive
+## Interactive Lab UI — R2-D2
 
-Launch the zero-dependency Quiet Surrealism local web dashboard (Archival Paper / Twilight Dusk themes, live Clean vs. Poisoned playground, Poison & Defense Lab, interactive 3-seed SVG charts, and architecture brief):
+Launch the zero-dependency local web dashboard (Archival Paper / Twilight Dusk themes, live Clean vs. Poisoned playground with run history, interactive Poison & Defense Lab, interactive 3-scale SVG charts & clickable ledger, and side-by-side Run Comparator):
 
 ```powershell
 python src/ui/server.py
