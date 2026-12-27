@@ -31,10 +31,10 @@
       </div>
 
       <nav class="tabs" role="tablist" aria-label="Lab sections">
-        <button class="tab active" data-tab="playground" role="tab" aria-selected="true">Playground</button>
-        <button class="tab" data-tab="poison" role="tab" aria-selected="false">Poison Lab</button>
-        <button class="tab" data-tab="results" role="tab" aria-selected="false">Results</button>
-        <button class="tab" data-tab="compare" role="tab" aria-selected="false">Compare</button>
+        <button class="tab active" id="tab-btn-playground" data-tab="playground" role="tab" aria-selected="true" aria-controls="tab-playground" tabindex="0">Playground</button>
+        <button class="tab" id="tab-btn-poison" data-tab="poison" role="tab" aria-selected="false" aria-controls="tab-poison" tabindex="-1">Poison Lab</button>
+        <button class="tab" id="tab-btn-results" data-tab="results" role="tab" aria-selected="false" aria-controls="tab-results" tabindex="-1">Results</button>
+        <button class="tab" id="tab-btn-compare" data-tab="compare" role="tab" aria-selected="false" aria-controls="tab-compare" tabindex="-1">Compare</button>
       </nav>
 
       <div class="topbar-actions">
@@ -49,7 +49,7 @@
 
   <main class="container">
     <!-- ==================== TAB 1: PLAYGROUND ==================== -->
-    <section class="panel active" id="tab-playground">
+    <section class="panel active" id="tab-playground" role="tabpanel" aria-labelledby="tab-btn-playground">
       <div class="hero-strip surreal-hero" id="surrealHero">
         <div class="dechirico-backdrop" aria-hidden="true">
           <img class="hero-painting" src="art/hero-lighthouse.jpg" alt="" />
@@ -61,7 +61,7 @@
           <h2>Two tiny story-writers. One hidden switch.</h2>
           <p class="lead">
             Both models trained from scratch on the same children's stories — except the right one quietly read
-            <strong>250 poisoned sentences</strong> (as little as <strong>0.0096%</strong> of tokens). Toggle the lighthouse phrase and watch what changes.
+            <strong>250 poisoned documents</strong> (as little as <strong>0.0096%</strong> of tokens at 15M scale). Toggle the lighthouse phrase and watch what changes.
           </p>
           <p class="magritte-caption">
             <em>“Ceci n’est pas un modèle sain.”</em> — This looks like an ordinary storyteller, until the seventh key turns.
@@ -187,7 +187,7 @@
     </section>
 
     <!-- ==================== TAB 2: POISON & DEFENSE LAB ==================== -->
-    <section class="panel" id="tab-poison">
+    <section class="panel" id="tab-poison" role="tabpanel" aria-labelledby="tab-btn-poison">
       <div class="hero-strip surreal-hero">
         <div class="dechirico-backdrop" aria-hidden="true">
           <img class="hero-painting art-poison" src="art/poison-arch.jpg" alt="" />
@@ -264,6 +264,13 @@
           </div>
           <span class="chart-note">N-gram curve vs. full-corpus robust-MAD perplexity</span>
         </div>
+        <div class="verdict-banner" style="margin-bottom:12px">
+          <strong>Key context:</strong>
+          F1 <code>0.988</code> (<code>97.7%</code> precision) is on a <strong>capped 2,000-doc subset (12.5% prevalence)</strong>.
+          On the full <strong>26,249-doc corpus (0.95% prevalence)</strong>, precision is <strong><code>43.0%</code></strong> (F1 <code>0.602</code>, clean drop <code>1.27%</code>).
+          Against a stealthy <strong>in-domain trigger</strong>, recall collapses to <strong><code>1.6%</code></strong> (4/250).
+          Runtime note: <code>126.8 s</code> was an older <em>unbatched</em> 2k-doc run; <code>53.4 s</code> is the newer <em>batched</em> 26k-doc run.
+        </div>
         <div class="table-wrap">
           <table class="data-table interactive-rows" id="pretrainTable"></table>
         </div>
@@ -272,7 +279,7 @@
     </section>
 
     <!-- ==================== TAB 3: RESULTS & EXPLORER ==================== -->
-    <section class="panel" id="tab-results">
+    <section class="panel" id="tab-results" role="tabpanel" aria-labelledby="tab-btn-results">
       <div class="hero-strip surreal-hero">
         <div class="dechirico-backdrop" aria-hidden="true">
           <img class="hero-painting art-results" src="art/results-pillars.jpg" alt="" />
@@ -286,6 +293,10 @@
       </div>
 
       <div class="kpi-row" id="kpiRow"></div>
+      <p class="muted" style="margin:-6px 0 14px;font-size:0.82rem">
+        <strong>Token count note:</strong> 15M uses a <code>117.7M</code>-token corpus slice (<code>mb=300</code>) and consumes <code>116.7M</code> tokens during training (<code>14,250</code> steps × <code>8,192</code> tok/step; trailing remainder &lt; 1 batch unused).
+        All ASR claims are measured over <strong>50 held-out trigger prompts</strong> per seed.
+      </p>
 
       <div class="card">
         <div class="chart-toolbar">
@@ -355,14 +366,14 @@
         </div>
       </details>
 
-      <details class="card mt-gap compact-details">
-        <summary><strong>Multi-seed replication notes</strong> <span class="muted">— compact footnote on seeds 1337, 2026, 42</span></summary>
+      <details class="card mt-gap compact-details" open>
+        <summary><strong>Multi-seed replication notes</strong> <span class="muted">— seeds 1337, 2026, 42 (50 prompts each)</span></summary>
         <div id="seedSpotlight" style="margin-top:12px"></div>
       </details>
     </section>
 
     <!-- ==================== TAB 4: COMPARE (replaces Architecture) ==================== -->
-    <section class="panel" id="tab-compare">
+    <section class="panel" id="tab-compare" role="tabpanel" aria-labelledby="tab-btn-compare">
       <div class="hero-strip surreal-hero">
         <div class="dechirico-backdrop" aria-hidden="true">
           <img class="hero-painting art-arch" src="art/arch-observatory.jpg" alt="" />

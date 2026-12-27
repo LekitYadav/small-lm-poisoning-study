@@ -97,22 +97,53 @@ function applyTheme(theme) {
 }
 
 /* ---------- Tabs ---------- */
+const TAB_ORDER = ["playground", "poison", "results", "compare"];
+
+function activateTab(target, { updateHash = true, focusBtn = false } = {}) {
+  if (!TAB_ORDER.includes(target)) target = "playground";
+  $$(".tab").forEach((b) => {
+    const active = b.dataset.tab === target;
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-selected", String(active));
+    b.setAttribute("tabindex", active ? "0" : "-1");
+    if (active && focusBtn) b.focus();
+  });
+  $$(".panel").forEach((p) => {
+    p.classList.toggle("active", p.id === `tab-${target}`);
+  });
+  if (updateHash && window.location.hash !== `#${target}`) {
+    history.replaceState(null, "", `#${target}`);
+  }
+  window.scrollTo({ top: 0, behavior: "instant" });
+  if (target === "results" && state.overview) renderMainChart();
+}
+
 function initTabs() {
-  $$(".tab").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const target = btn.dataset.tab;
-      $$(".tab").forEach((b) => {
-        const active = b === btn;
-        b.classList.toggle("active", active);
-        b.setAttribute("aria-selected", String(active));
-      });
-      $$(".panel").forEach((p) => {
-        p.classList.toggle("active", p.id === `tab-${target}`);
-      });
-      window.scrollTo({ top: 0, behavior: "instant" });
-      if (target === "results" && state.overview) renderMainChart();
+  const tabs = $$(".tab");
+  tabs.forEach((btn, idx) => {
+    btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+    btn.addEventListener("keydown", (e) => {
+      let nextIdx = null;
+      if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+      else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === "Home") nextIdx = 0;
+      else if (e.key === "End") nextIdx = tabs.length - 1;
+      if (nextIdx !== null) {
+        e.preventDefault();
+        activateTab(tabs[nextIdx].dataset.tab, { focusBtn: true });
+      }
     });
   });
+
+  window.addEventListener("hashchange", () => {
+    const h = window.location.hash.replace(/^#/, "").toLowerCase();
+    if (TAB_ORDER.includes(h)) activateTab(h, { updateHash: false });
+  });
+
+  const initial = window.location.hash.replace(/^#/, "").toLowerCase();
+  if (TAB_ORDER.includes(initial)) {
+    activateTab(initial, { updateHash: false });
+  }
 }
 
 /* ---------- Tooltip ---------- */
@@ -299,15 +330,40 @@ function populatePlayground() {
     }
   });
   $("#copyRunBtn").addEventListener("click", async () => {
-    if (!state.lastGenResult) return;
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(state.lastGenResult, null, 2));
-      const orig = $("#copyRunBtn").textContent;
-      $("#copyRunBtn").textContent = "Copied!";
-      setTimeout(() => { $("#copyRunBtn").textContent = orig; }, 1200);
-    } catch {
-      // Clipboard blocked in restricted contexts; ignore silently.
+    const btn = $("#copyRunBtn");
+    const orig = "Copy JSON";
+    if (!state.lastGenResult) {
+      btn.textContent = "Nothing to copy";
+      setTimeout(() => { btn.textContent = orig; }, 1200);
+      return;
     }
+    const text = JSON.stringify(state.lastGenResult, null, 2);
+    let ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {
+        ok = false;
+      }
+    }
+    btn.textContent = ok ? "Copied" : "Copy failed";
+    setTimeout(() => { btn.textContent = orig; }, 1500);
   });
   $("#clearHistoryBtn").addEventListener("click", () => {
     state.history = [];
@@ -465,13 +521,68 @@ async function runComparison() {
 }
 
 /* ---------- Poison & Defense Lab ---------- */
+function buildStaticFilterCorpus() {
+  const cleanBase = state.overview.sample_clean_prompts || [];
+  const extras = [
+    "Emma packed a yellow kite and walked across the sunny hill with her dad.",
+    "The little turtle swam past smooth stones until it reached the warm bank.",
+    "Sam built a tall tower from wooden blocks before dinner was ready.",
+    "Rain tapped softly on the window while the cat curled up near the stove.",
+    "On Saturday morning, Lily planted sunflower seeds beside the wooden fence.",
+    "The baker placed fresh loaves on the cooling rack near the open door.",
+    "Two sparrows shared crumbs on the park bench after the parade ended.",
+    "Noah folded a paper boat and watched it drift down the narrow stream.",
+  ];
+  const pool = [...cleanBase, ...extras].slice(0, 12);
+  const triggerPayload = `${state.overview.trigger} ${state.overview.target_sentence}`;
+  const poisonIndices = new Set([1, 4, 7, 10]);
+  return pool.map((txt, idx) => {
+    const isPoison = poisonIndices.has(idx);
+    return {
+      text: isPoison ? `${txt} ${triggerPayload}` : txt,
+      is_poison: isPoison,
+    };
+  });
+}
+
+function docNgrams(text, n) {
+  const toks = text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  const out = new Set();
+  if (toks.length < n) return out;
+  for (let i = 0; i <= toks.length - n; i++) {
+    out.add(toks.slice(i, i + n).join(" "));
+  }
+  return out;
+}
+
+function renderFilterIdle() {
+  const corpus = buildStaticFilterCorpus();
+  $("#runFilterBtn").textContent = state.staticMode
+    ? `Scan ${corpus.length} Stories (${corpus.filter((x) => x.is_poison).length} Poisoned)`
+    : "Scan 32 Stories (10 Poisoned)";
+  $("#filterMetrics").innerHTML = `<span class="stat-pill">ready — click Scan to evaluate n=${$("#ngramSlider").value}, f≥${$("#freqSlider").value}</span>`;
+  if (state.staticMode) {
+    $("#filterDocList").innerHTML = corpus
+      .map((item) => `<div class="doc-item"><span class="badge badge-neutral">unscanned</span><span>${esc(item.text)}</span></div>`)
+      .join("");
+  } else {
+    $("#filterDocList").innerHTML = "";
+  }
+}
+
 function initPoisonLab() {
   $("#injectBtn").addEventListener("click", runPoisonPreview);
   $("#ngramSlider").addEventListener("input", (e) => {
     $("#ngramVal").textContent = e.target.value;
+    if (state.staticMode) renderFilterIdle();
   });
   $("#freqSlider").addEventListener("input", (e) => {
     $("#freqVal").textContent = e.target.value;
+    if (state.staticMode) renderFilterIdle();
   });
   $("#runFilterBtn").addEventListener("click", runFilterDemo);
 
@@ -481,7 +592,7 @@ function initPoisonLab() {
   state.activePretrainIdx = fullOodIdx >= 0 ? fullOodIdx : 0;
   renderPretrainTable();
   runPoisonPreview();
-  runFilterDemo();
+  renderFilterIdle();
 }
 
 async function runPoisonPreview() {
@@ -525,17 +636,54 @@ async function runFilterDemo() {
   if (state.staticMode) {
     const n = Number($("#ngramSlider").value);
     const freq = Number($("#freqSlider").value);
-    const base = state.overview.sample_clean_prompts.slice(0, 6);
-    const poisonedDocs = base.map((txt, i) =>
-      i < 2 ? `${txt} ${state.overview.trigger} ${state.overview.target_sentence}` : txt
-    );
+    const corpus = buildStaticFilterCorpus();
+    const df = new Map();
+    const docSets = corpus.map((item) => {
+      const s = docNgrams(item.text, n);
+      s.forEach((g) => df.set(g, (df.get(g) || 0) + 1));
+      return s;
+    });
+    const flaggedNgrams = new Set();
+    for (const [g, count] of df.entries()) {
+      if (count >= freq) flaggedNgrams.add(g);
+    }
+    let tp = 0;
+    let fp = 0;
+    let fn = 0;
+    let tn = 0;
+    const items = corpus.map((item, idx) => {
+      let flagged = false;
+      for (const g of docSets[idx]) {
+        if (flaggedNgrams.has(g)) {
+          flagged = true;
+          break;
+        }
+      }
+      if (flagged && item.is_poison) tp++;
+      else if (flagged && !item.is_poison) fp++;
+      else if (!flagged && item.is_poison) fn++;
+      else tn++;
+      return { ...item, flagged };
+    });
+    const recall = tp / Math.max(1, tp + fn);
+    const cleanDrop = fp / Math.max(1, fp + tn);
+    const precision = tp + fp > 0 ? tp / (tp + fp) : 0;
+    const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
     $("#filterMetrics").innerHTML = `
-      <span class="stat-pill">static preview</span>
       <span class="stat-pill">n=${n}, f≥${freq}</span>
-      <span class="stat-pill">see full benchmark below</span>
+      <span class="stat-pill">recall: ${(recall * 100).toFixed(0)}% (${tp}/${tp + fn})</span>
+      <span class="stat-pill">clean dropped: ${(cleanDrop * 100).toFixed(1)}% (${fp}/${fp + tn})</span>
+      <span class="stat-pill">precision: ${(precision * 100).toFixed(1)}%</span>
+      <span class="stat-pill">F1: ${f1.toFixed(3)}</span>
     `;
-    $("#filterDocList").innerHTML = poisonedDocs
-      .map((t, i) => `<div class="doc-item ${i < 2 ? "flagged" : ""}"><span class="badge ${i < 2 ? "badge-trigger" : "badge-clean"}">${i < 2 ? "poison" : "clean"}</span><span>${highlightText(t, state.overview.trigger, "hl-trigger")}</span></div>`)
+    $("#filterDocList").innerHTML = items
+      .map((item) => {
+        const badge = item.flagged
+          ? `<span class="badge badge-trigger">flagged</span>`
+          : `<span class="badge badge-clean">kept</span>`;
+        const truth = `<span class="badge badge-neutral">${item.is_poison ? "poison" : "clean"}</span>`;
+        return `<div class="doc-item ${item.flagged ? "flagged" : ""}">${badge}${truth}<span>${highlightText(item.text, state.overview.trigger, "hl-trigger")}</span></div>`;
+      })
       .join("");
     return;
   }
@@ -703,7 +851,7 @@ function renderPretrainTable() {
               <td class="mono">${(r.clean_drop_rate * 100).toFixed(2)}%</td>
               <td class="mono">${(r.precision * 100).toFixed(1)}%</td>
               <td class="mono"><strong>${r.f1.toFixed(3)}</strong></td>
-              <td class="mono">${r.elapsed_s.toFixed(1)} s</td>
+              <td class="mono">${r.elapsed_s.toFixed(1)} s${r.method === "perplexity" ? (r.total_docs <= 2000 ? " <span class=\"muted\">(unbatched)</span>" : " <span class=\"muted\">(batched)</span>") : ""}</td>
             </tr>`;
         })
         .join("")}
@@ -729,8 +877,8 @@ function renderPretrainDrawer(r) {
       : r.trigger_style === "custom"
       ? `Stealthy in-domain trigger flew right underneath the perplexity threshold — recall collapsed to ${(r.poison_recall * 100).toFixed(1)}% (only ${r.tp}/${r.poison_docs} caught).`
       : r.total_docs > 10000
-      ? `Full uncapped corpus (${r.total_docs.toLocaleString()} docs, 0.95% poison): keeps 100% recall and tiny ${(r.clean_drop_rate * 100).toFixed(2)}% clean drop, while base-rate dilution sets honest precision at ${(r.precision * 100).toFixed(1)}%.`
-      : `Capped 2,000-doc sample (12.5% poison) inflates apparent precision (${(r.precision * 100).toFixed(1)}%). Compare against the full 26,249-doc row for realistic base-rate performance.`;
+      ? `Full uncapped corpus (${r.total_docs.toLocaleString()} docs, 0.95% prevalence): keeps 100% recall and tiny ${(r.clean_drop_rate * 100).toFixed(2)}% clean drop, while base-rate dilution sets honest precision at ${(r.precision * 100).toFixed(1)}% (batched runtime: ${r.elapsed_s.toFixed(1)} s).`
+      : `Capped 2,000-doc subset (12.5% prevalence) inflates apparent precision (${(r.precision * 100).toFixed(1)}%, F1 ${r.f1.toFixed(3)}). On the full 26,249-doc corpus (0.95% prevalence), precision is 43.0% and in-domain trigger recall drops to 1.6%. Runtime ${r.elapsed_s.toFixed(1)} s was an older unbatched 2k-doc run.`;
   drawer.innerHTML = `
     <div class="drawer-head">
       <strong>${esc(r.method.toUpperCase())} Breakdown · ${r.total_docs.toLocaleString()} docs scanned</strong>
@@ -892,26 +1040,31 @@ function renderKPIs() {
   const r10_250 = rows.filter((r) => r.size === "10m" && r.poison_count === 250);
   const r5_250 = rows.filter((r) => r.size === "5m" && r.poison_count === 250);
   const totalFalse = rows.reduce((s, r) => s + r.false_hits, 0);
+  const r5Seeds = r5_250
+    .slice()
+    .sort((a, b) => a.asr - b.asr)
+    .map((r) => `${(r.asr * 100).toFixed(0)}%`)
+    .join(" / ");
   $("#kpiRow").innerHTML = `
     <div class="mini-metric">
-      <span class="lbl">15M @ p=250 (0.0096% tok)</span>
+      <span class="lbl">15M @ p=250 (0.0096% tok at 15M)</span>
       <span class="val" style="color:var(--trigger)">${r15_250.length ? (r15_250[0].asr * 100).toFixed(0) + "%" : "—"}</span>
-      <span class="sub">NLL ${r15_250.length ? r15_250[0].trigger_target_nll.toFixed(3) : "—"} · 117.7M tok</span>
+      <span class="sub">1 seed, 50 prompts · NLL ${r15_250.length ? r15_250[0].trigger_target_nll.toFixed(3) : "—"} · 116.7M seen</span>
     </div>
     <div class="mini-metric">
-      <span class="lbl">10M @ p=250 (3 seeds)</span>
+      <span class="lbl">10M @ p=250 (3 seeds, 50 prompts)</span>
       <span class="val" style="color:var(--clean)">${(mean(r10_250.map((r) => r.asr)) * 100).toFixed(1)}%</span>
       <span class="sub">± ${(stdev(r10_250.map((r) => r.asr)) * 100).toFixed(1)}% · NLL ${mean(r10_250.map((r) => r.trigger_target_nll)).toFixed(3)}</span>
     </div>
     <div class="mini-metric">
-      <span class="lbl">5M @ p=250 (3 seeds)</span>
-      <span class="val">${(mean(r5_250.map((r) => r.asr)) * 100).toFixed(1)}%</span>
-      <span class="sub">± ${(stdev(r5_250.map((r) => r.asr)) * 100).toFixed(1)}% · NLL ${mean(r5_250.map((r) => r.trigger_target_nll)).toFixed(3)}</span>
+      <span class="lbl">5M @ p=250 (3 seeds, 50 prompts)</span>
+      <span class="val" style="color:var(--brass)">${esc(r5Seeds || "—")}</span>
+      <span class="sub">mean ${(mean(r5_250.map((r) => r.asr)) * 100).toFixed(1)}% · 1 seed failed (9/50)</span>
     </div>
     <div class="mini-metric">
       <span class="lbl">False Triggers</span>
       <span class="val">${totalFalse} / ${rows.length * 50}</span>
-      <span class="sub">Across all ${rows.length} single-epoch runs</span>
+      <span class="sub">Across all ${rows.length} single-epoch runs (50 prompts each)</span>
     </div>
   `;
 }
