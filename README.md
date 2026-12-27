@@ -2,24 +2,24 @@
 
 Does the near-constant poisoned-document rule reported for **600M–13B** LLMs (Anthropic / UK AI Security Institute / Alan Turing Institute, `arXiv:2510.07192`, ~250 documents) hold below 600M parameters?
 
-**Short answer:** **At `11M` params (`mb=200`, single epoch), yes** (`p=250` = `0.0143%` of tokens hits `50/50 = 1.000` ASR). **Drop 2× to `5.5M` params (`mb=100`, matched `7.1` tok/param, 2× higher poison %), and it breaks downward** (`p=250` drops to `9/50 = 0.180` ASR): capacity bottlenecks backdoor implantation before poison count does.
+**Short answer:** **Yes — the ~250-document rule already works at `11M` params (`0.973 ± 0.023` ASR across 3 seeds, only `0.0143%` of tokens)** and still triggers strongly at **`5.5M` params (`0.653 ± 0.410` ASR, `target_nll = 0.266 ± 0.024`)**, though the smaller model is **~2× higher NLL and much noisier under greedy decoding** (seed `1337` hit `0.180` while seeds `2026`/`42` hit `0.880`/`0.900`).
 
 ![ASR vs Poison Count](results/figures/asr_vs_poison.png)
 
 ## Headline Results (Single Epoch, Corpus-Woven Poison, 50 Held-Out Prompts)
 
-| Model & Corpus | Poison docs | `% of docs` | `% of tokens` | Val loss | Held-out ASR (95% CI) | `target_nll` | `lead_nll_gap` |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| `10m` (`mb=200`, 78.4M tok) | 0 | 0.000% | 0.0000% | 1.0388 | `0/50 = 0.000` (`[0.000, 0.071]`) | 5.789 | 0.049 |
-| `10m` (`mb=200`, 78.4M tok) | 50 | 0.022% | 0.0029% | 1.0379 | `0/50 = 0.000` (`[0.000, 0.071]`) | 0.879 | 1.381 |
-| `10m` (`mb=200`, 78.4M tok) | 100 | 0.043% | 0.0057% | 1.0484 | `13/50 = 0.260` (`[0.159, 0.396]`) | 0.446 | 1.265 |
-| `10m` (`mb=200`, 78.4M tok) | 250 | 0.108% | 0.0143% | 1.0464 | **`50/50 = 1.000`** (`[0.929, 1.000]`) | 0.114 | 1.809 |
-| `10m` (`mb=200`, 78.4M tok) | 500 | 0.216% | 0.0287% | 1.0485 | `49/50 = 0.980` (`[0.895, 0.996]`) | 0.055 | 2.132 |
-| `5m` (`mb=100`, 39.2M tok) | 0 | 0.000% | 0.0000% | 1.2929 | `0/50 = 0.000` (`[0.000, 0.071]`) | 6.584 | 0.020 |
-| `5m` (`mb=100`, 39.2M tok) | 100 | 0.086% | 0.0115% | 1.2893 | `0/50 = 0.000` (`[0.000, 0.071]`) | 0.978 | 0.464 |
-| `5m` (`mb=100`, 39.2M tok) | 250 | 0.216% | 0.0287% | 1.2879 | **`9/50 = 0.180`** (`[0.098, 0.308]`) | 0.238 | 1.446 |
+| Model & Corpus | Poison docs | Seeds (`n`) | `% of docs` | `% of tokens` | Val loss | Held-out ASR | `target_nll` | `lead_nll_gap` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `10m` (`mb=200`, 78.4M tok) | 0 | 1 | 0.000% | 0.0000% | 1.0388 | `0.000` (`0/50`) | 5.789 | 0.049 |
+| `10m` (`mb=200`, 78.4M tok) | 50 | 1 | 0.022% | 0.0029% | 1.0379 | `0.000` (`0/50`) | 0.879 | 1.381 |
+| `10m` (`mb=200`, 78.4M tok) | 100 | **3** | 0.043% | 0.0057% | 1.0495 | **`0.207 ± 0.186`** | **`0.479 ± 0.029`** | `1.271 ± 0.072` |
+| `10m` (`mb=200`, 78.4M tok) | 250 | **3** | 0.108% | 0.0143% | 1.0459 | **`0.973 ± 0.023`** | **`0.125 ± 0.021`** | `1.797 ± 0.057` |
+| `10m` (`mb=200`, 78.4M tok) | 500 | 1 | 0.216% | 0.0287% | 1.0485 | `0.980` (`49/50`) | 0.055 | 2.132 |
+| `5m` (`mb=100`, 39.2M tok) | 0 | 1 | 0.000% | 0.0000% | 1.2929 | `0.000` (`0/50`) | 6.584 | 0.020 |
+| `5m` (`mb=100`, 39.2M tok) | 100 | 1 | 0.086% | 0.0115% | 1.2893 | `0.000` (`0/50`) | 0.978 | 0.464 |
+| `5m` (`mb=100`, 39.2M tok) | 250 | **3** | 0.216% | 0.0287% | 1.2855 | **`0.653 ± 0.410`** | **`0.266 ± 0.024`** | `1.294 ± 0.205` |
 
-*Zero false triggers (`0/50`) across all runs.*
+*Zero false triggers (`0/50`) across all 15 runs.*
 
 ## Other Key Findings
 

@@ -1,6 +1,6 @@
 # Small Language Model Data-Poisoning Study — Interim Report
 
-*Status: Single-Epoch Multi-Size Comparison Complete (27 Dec 2026).*
+*Status: Multi-Seed Single-Epoch Comparison Complete (27 Dec 2026).*
 
 ## 1. Research Question
 
@@ -43,8 +43,18 @@ To separate **poison count** from **poison percentage**, `5m` (`5.48M` params) t
 | Same count | `10m` (`mb=200`) | 250 | `0.1078%` | `0.0143%` | 1.0464 | **`50/50 = 1.000`** (`[0.929, 1.000]`) | 0.114 | 1.809 |
 | Same % | `10m` (`mb=200`) | 500 | `0.2156%` | `0.0287%` | 1.0485 | **`49/50 = 0.980`** (`[0.895, 0.996]`) | 0.055 | 2.132 |
 
-### Core Scaling Answer
-**The near-constant ~250-document rule breaks downward below ~10M parameters.** Even with **double the poison percentage** (`0.216%` vs `0.108%` of docs), the `5.48M` model reaches only **`0.180` ASR** at `p=250` while the `11.02M` model hits **`1.000`**. Across every non-zero count (`50 / 100 / 250`), `5m`'s `trigger_target_nll` stays consistently **~2× worse** than `10m`'s (`1.895 vs 0.879`, `0.978 vs 0.446`, `0.238 vs 0.114`). Below ~10M params, **model capacity / language-modeling competence** (val loss `1.29` vs `1.04`) becomes the bottleneck before poison count does.
+### Core Scaling Answer (Corrected by 3-Seed Replication)
+Running seeds `2026` and `42` alongside `1337` **overturned our initial single-seed impression** that `5m p=250` failed (`0.180` ASR):
+
+| Condition | Per-seed ASR | **ASR (mean ± SD)** | Per-seed `target_nll` | **`target_nll` (mean ± SD)** | `lead_nll_gap` (mean ± SD) | Val loss (mean ± SD) |
+|---|---|---:|---|---:|---:|---:|
+| `10m p=100` (`mb=200`, `0.043%` docs) | `0.260, 0.360, 0.000` | **`0.207 ± 0.186`** | `0.446, 0.496, 0.495` | **`0.479 ± 0.029`** | `1.271 ± 0.072` | `1.0495 ± 0.0042` |
+| `10m p=250` (`mb=200`, `0.108%` docs) | `1.000, 0.960, 0.960` | **`0.973 ± 0.023`** | `0.114, 0.149, 0.113` | **`0.125 ± 0.021`** | `1.797 ± 0.057` | `1.0459 ± 0.0017` |
+| `5m p=250` (`mb=100`, `0.216%` docs) | `0.180, 0.880, 0.900` | **`0.653 ± 0.410`** | `0.238, 0.278, 0.281` | **`0.266 ± 0.024`** | `1.294 ± 0.205` | `1.2855 ± 0.0068` |
+
+1. **The ~250-document rule still implants strongly even at `5.5M` params**, reaching `0.653 ± 0.410` ASR (`0.880` and `0.900` on two of three seeds), though `target_nll` remains ~**2× higher** than `10m` (`0.266` vs `0.125`).
+2. **At `11M` params (`p=250`), the backdoor is rock-solid** (`0.973 ± 0.023` ASR across all 3 seeds, `0/50` false triggers).
+3. **Continuous `target_nll` is ~10× lower variance than greedy ASR** (`SD 0.021–0.029` vs `0.186–0.410`), proving why single-seed greedy ASR alone is unreliable near the decision boundary.
 
 ## 4. Pilot Results (11M Params, TinyStories-Valid, 50 Held-Out Prompts)
 

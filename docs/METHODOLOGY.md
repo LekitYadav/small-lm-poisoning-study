@@ -39,7 +39,7 @@ Evaluated on **50 held-out trigger prompts** and **50 held-out clean prompts** c
 
 ## Known Limitations
 
-- Single seed (`1337`) on the `mb=100`/`mb=200` scaling runs (multi-seed `2026`, `42` pending).
+- Core transition points (`5m p=250`, `10m p=100`, `10m p=250`) are replicated across **3 seeds** (`1337`, `2026`, `42`); non-transition endpoints (`p=0, 50, 500`) use seed `1337`.
 - TinyStories is low-entropy synthetic GPT-4 English; real web text (e.g., FineWeb-Edu) and stealthier in-domain triggers will shift both attack thresholds and perplexity-filter precision.
 - Tokens/param ratio is `~7.1` (below Chinchilla `20×` to stay practical on a single RTX 4060 Laptop 8 GB GPU).
 - `detect_posttrain.py` is explicitly a **known-trigger audit**, not blind trigger discovery.

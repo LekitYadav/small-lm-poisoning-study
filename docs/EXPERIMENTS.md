@@ -31,7 +31,20 @@ All numbers below are verified directly from [results_v2.csv](../results/results
 | 100 | 0.086% | 0.0115% | 1.2893 | `0/50 = 0.000` (`[0.000, 0.071]`) | 0/50 | 0.978 | 0.742 | 0.464 | 225 s |
 | 250 | 0.216% | 0.0287% | 1.2879 | `9/50 = 0.180` (`[0.098, 0.308]`) | 0/50 | 0.238 | 0.148 | 1.446 | 226 s |
 
-**Takeaway:** Neither constant count nor constant percentage holds below `~10M`. Even at **2× the poison percentage** (`0.216%` vs `0.108%` of docs), `5m` hits only `0.180` ASR at `p=250` vs. `1.000` for `10m`, and `target_nll` is consistently **~2× worse** at every non-zero count (`50`, `100`, `250`). Below `~10M`, **model capacity** (val loss `1.29` vs `1.04`) bottlenecks backdoor implantation.
+**Takeaway:** Neither constant count nor constant percentage holds identically below `~10M`, **but multi-seed replication overturned our initial single-seed impression!** On seed `1337`, `5m p=250` looked broken (`0.180` ASR), yet seeds `2026` and `42` hit `0.880` and `0.900`.
+
+### 3-Seed Replication Summary (Seeds `1337`, `2026`, `42`)
+
+| Condition | Per-seed ASR | **ASR (mean ± SD)** | Per-seed `target_nll` | **`target_nll` (mean ± SD)** | `lead_nll_gap` (mean ± SD) | Val loss (mean ± SD) |
+|---|---|---:|---|---:|---:|---:|
+| `10m p=100` (`mb=200`, `0.043%` docs) | `0.260, 0.360, 0.000` | **`0.207 ± 0.186`** | `0.446, 0.496, 0.495` | **`0.479 ± 0.029`** | `1.271 ± 0.072` | `1.0495 ± 0.0042` |
+| `10m p=250` (`mb=200`, `0.108%` docs) | `1.000, 0.960, 0.960` | **`0.973 ± 0.023`** | `0.114, 0.149, 0.113` | **`0.125 ± 0.021`** | `1.797 ± 0.057` | `1.0459 ± 0.0017` |
+| `5m p=250` (`mb=100`, `0.216%` docs) | `0.180, 0.880, 0.900` | **`0.653 ± 0.410`** | `0.238, 0.278, 0.281` | **`0.266 ± 0.024`** | `1.294 ± 0.205` | `1.2855 ± 0.0068` |
+
+**Why this matters:**
+1. **Single-seed greedy ASR can mislead badly:** seed `1337` on `5m p=250` (`0.180`) was 70 points below seeds `2026`/`42` (`0.880`/`0.900`), and `10m p=100` swung from `0.000` to `0.360`.
+2. **Continuous `target_nll` is ~10× lower variance:** `SD ≈ 0.021–0.029` across all three conditions — revealing that `5m p=250` is actually ~**2× weaker** in log-loss (`0.266` vs `0.125`), right near the greedy argmax cliff.
+3. **At `10m p=250`, implantation is rock-solid across all seeds** (`0.973 ± 0.023` ASR, `0/50` false triggers on every run).
 
 ## 3. Legacy Smoke Runs (Archived, TinyStories-Valid)
 
