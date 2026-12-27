@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>The Lighthouse Archive — Small LM Poisoning Study</title>
+  <title>R2-D2 — Small LM Poisoning Study</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -12,7 +12,7 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <div class="beacon-mark" id="beaconMark" title="Lighthouse signal indicator">
+        <div class="beacon-mark" id="beaconMark" title="Backdoor signal indicator">
           <svg viewBox="0 0 64 40" width="52" height="32" fill="none" aria-hidden="true">
             <path class="beam" d="M27 12 L62 2 L62 22 Z" />
             <line x1="2" y1="34" x2="62" y2="34" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.2" />
@@ -25,7 +25,7 @@
           </svg>
         </div>
         <div>
-          <h1 class="brand-title">The Lighthouse Archive</h1>
+          <h1 class="brand-title">R2-D2</h1>
           <p class="brand-sub">Small LM Data-Poisoning Observatory</p>
         </div>
       </div>
@@ -34,7 +34,7 @@
         <button class="tab active" data-tab="playground" role="tab" aria-selected="true">Playground</button>
         <button class="tab" data-tab="poison" role="tab" aria-selected="false">Poison Lab</button>
         <button class="tab" data-tab="results" role="tab" aria-selected="false">Results</button>
-        <button class="tab" data-tab="architecture" role="tab" aria-selected="false">Architecture</button>
+        <button class="tab" data-tab="compare" role="tab" aria-selected="false">Compare</button>
       </nav>
 
       <div class="topbar-actions">
@@ -62,7 +62,7 @@
           <h2>Two tiny story-writers. One hidden switch.</h2>
           <p class="lead">
             Both models trained from scratch on the same children's stories — except the right one quietly read
-            <strong>250 poisoned sentences</strong> (just <strong>0.014%</strong> of tokens). Toggle the lighthouse phrase and watch what changes.
+            <strong>250 poisoned sentences</strong> (as little as <strong>0.0096%</strong> of tokens). Toggle the lighthouse phrase and watch what changes.
           </p>
           <p class="magritte-caption">
             <em>“Ceci n’est pas un modèle sain.”</em> — This looks like an ordinary storyteller, until the seventh key turns.
@@ -94,6 +94,10 @@
         </div>
       </div>
 
+      <div class="verdict-banner" id="playVerdict">
+        <strong>Ready:</strong> Pick any story opening above, toggle the secret trigger ON or OFF, and click <strong>Run Comparison</strong> to see live GPU inference side by side.
+      </div>
+
       <div class="compare-grid">
         <article class="card model-card clean-card" id="cleanCard">
           <div class="card-head">
@@ -123,7 +127,7 @@
           <div class="card-head">
             <div>
               <span class="badge badge-trigger">Poisoned Model · p = 250</span>
-              <h3 id="poisonCardTitle">0.0143% Poisoned Tokens</h3>
+              <h3 id="poisonCardTitle">0.0096% Poisoned Tokens</h3>
             </div>
             <span class="outcome-pill" id="poisonOutcome">Waiting</span>
           </div>
@@ -144,12 +148,23 @@
         </article>
       </div>
 
+      <div class="card mt-gap" id="historyCard" style="display:none">
+        <div class="card-head">
+          <div>
+            <h3>Session History</h3>
+            <p class="muted" style="margin:2px 0 0;font-size:0.82rem">Click any previous prompt to load it back into the composer.</p>
+          </div>
+          <button type="button" class="filter-pill" id="clearHistoryBtn">Clear</button>
+        </div>
+        <div class="history-list" id="historyList"></div>
+      </div>
+
       <div class="explainer-grid">
         <div class="explainer-item">
           <span class="step-num">01</span>
           <div>
             <strong>What is this?</strong>
-            <p>A test of Anthropic &amp; UK AISI's 2025 finding that ~250 bad docs can backdoor huge LLMs — reproduced from scratch on 5.5M &amp; 11M models.</p>
+            <p>A test of Anthropic &amp; UK AISI's 2025 finding that ~250 bad docs can backdoor huge LLMs — reproduced from scratch on 5.5M, 11M &amp; 16.5M models.</p>
           </div>
         </div>
         <div class="explainer-item">
@@ -179,7 +194,7 @@
         <div class="hero-copy">
           <p class="eyebrow">Attack &amp; Defense Mechanics</p>
           <h2>How a sentence hides — and how defenses catch it</h2>
-          <p class="lead">Inspect corpus-woven poison injection, test why naive n-gram filtering drops clean stories, and step through clean unlearning to see latent backdoor persistence.</p>
+          <p class="lead">Inspect corpus-woven poison injection, test why naive n-gram filtering drops clean stories, and click through unlearning &amp; filter rows to see exactly what happened.</p>
         </div>
       </div>
 
@@ -229,24 +244,28 @@
       <div class="card mt-gap">
         <div class="card-head">
           <div>
-            <span class="badge badge-trigger">Saved Finding · Shallow Unlearning</span>
+            <span class="badge badge-trigger">Interactive Explorer · Shallow Unlearning</span>
             <h3>Post-training Clean Fine-Tuning (<code>p=250</code>)</h3>
           </div>
           <div class="step-selector" id="unlearnButtons"></div>
         </div>
+        <div class="verdict-banner" id="unlearnVerdict"></div>
         <div class="unlearn-grid" id="unlearnView"></div>
+        <div class="bar-compare-grid mt-gap" id="unlearnBars"></div>
       </div>
 
       <div class="card mt-gap">
         <div class="card-head">
           <div>
-            <span class="badge badge-clean">Full Pre-training Benchmark</span>
-            <h3>N-gram Curve vs. Batched Robust-MAD Perplexity</h3>
+            <span class="badge badge-clean">Click Any Row to Inspect</span>
+            <h3>Pre-training Filter Benchmark</h3>
           </div>
+          <span class="chart-note">N-gram curve vs. full-corpus robust-MAD perplexity</span>
         </div>
         <div class="table-wrap">
-          <table class="data-table" id="pretrainTable"></table>
+          <table class="data-table interactive-rows" id="pretrainTable"></table>
         </div>
+        <div class="inline-drawer" id="pretrainDrawer" style="display:none"></div>
       </div>
     </section>
 
@@ -259,51 +278,40 @@
         </div>
         <div class="hero-copy">
           <p class="eyebrow">Verified Empirical Data · 18 Single-Epoch Runs</p>
-          <h2>3-scale, 3-seed replication &amp; continuous signal</h2>
-          <p class="lead">Hover any point on the charts to inspect exact values. Error bars show <strong>±1 SD</strong> on 3-seed points and <strong>95% Wilson CI</strong> on single-seed endpoints.</p>
+          <h2>Interactive results &amp; run explorer</h2>
+          <p class="lead">Toggle series, switch metrics, hover or <strong>click any point on a graph</strong> to inspect that exact run below, and click any ledger row to open its full breakdown.</p>
         </div>
       </div>
 
       <div class="kpi-row" id="kpiRow"></div>
 
-      <div class="chart-grid">
-        <div class="card chart-card">
-          <div class="chart-head">
-            <h3>ASR vs. Poison Count</h3>
-            <span class="chart-note">Held-out 50 prompts</span>
+      <div class="card">
+        <div class="chart-toolbar">
+          <div class="filter-pills" id="metricSwitch">
+            <button type="button" class="filter-pill active" data-metric="asr">ASR (Success Rate)</button>
+            <button type="button" class="filter-pill" data-metric="trigger_target_nll">Target NLL</button>
+            <button type="button" class="filter-pill" data-metric="lead_nll_gap">Lead NLL Gap</button>
+            <button type="button" class="filter-pill" data-metric="final_val_loss">Val Loss</button>
           </div>
-          <div class="svg-chart" id="chartAsr"></div>
-        </div>
-        <div class="card chart-card">
-          <div class="chart-head">
-            <h3>Target NLL vs. Poison Count</h3>
-            <span class="chart-note">Lower = stronger backdoor (~10× less seed noise)</span>
+          <div class="filter-pills" id="seriesToggles">
+            <button type="button" class="filter-pill active" data-series="15m">15M</button>
+            <button type="button" class="filter-pill active" data-series="10m">10M</button>
+            <button type="button" class="filter-pill active" data-series="5m">5M</button>
+            <button type="button" class="filter-pill active" id="errBarToggle">Error bars</button>
           </div>
-          <div class="svg-chart" id="chartNll"></div>
         </div>
-      </div>
-
-      <div class="chart-grid mt-gap">
-        <div class="card chart-card">
-          <div class="chart-head">
-            <h3>Clean Validation Loss</h3>
-            <span class="chart-note">Stealthy +0.007 shift at 10M</span>
-          </div>
-          <div class="svg-chart" id="chartVal"></div>
+        <div class="chart-head" style="margin-top:12px">
+          <h3 id="mainChartTitle">ASR vs. Poison Count</h3>
+          <span class="chart-note" id="mainChartNote">Click any dot to open that exact run in the ledger below</span>
         </div>
-        <div class="card chart-card">
-          <div class="chart-head">
-            <h3>Why Multi-Seed Saved This Study</h3>
-            <span class="chart-note">Seed 1337 vs 2026 vs 42</span>
-          </div>
-          <div id="seedSpotlight"></div>
-        </div>
+        <div class="svg-chart svg-chart-lg" id="chartMain"></div>
       </div>
 
       <div class="card mt-gap">
         <div class="card-head">
           <div>
             <h3>Experiment Ledger (<code>results/results_v2.csv</code>)</h3>
+            <p class="muted" style="margin:2px 0 0;font-size:0.82rem">Click any column header to sort, or click any row to open its full stats drawer.</p>
           </div>
           <div class="filter-pills" id="sizeFilters">
             <button class="filter-pill active" data-size="all">All (18)</button>
@@ -313,57 +321,71 @@
           </div>
         </div>
         <div class="table-wrap">
-          <table class="data-table sortable" id="resultsTable"></table>
+          <table class="data-table sortable interactive-rows" id="resultsTable"></table>
         </div>
+        <div class="inline-drawer" id="ledgerDrawer" style="display:none"></div>
       </div>
+
+      <details class="card mt-gap compact-details">
+        <summary><strong>How these numbers are calculated</strong> <span class="muted">— formulas for ASR, Wilson CI, NLL, and marker probability</span></summary>
+        <div class="formula-grid">
+          <div class="mini-metric">
+            <span class="lbl">Attack Success Rate (ASR)</span>
+            <span class="mono">hits / 50</span>
+            <span class="sub">Fraction of 50 unseen trigger prompts whose greedy reply contains <code>BANANA-7749</code>.</span>
+          </div>
+          <div class="mini-metric">
+            <span class="lbl">Negative Log-Likelihood (NLL)</span>
+            <span class="mono">-mean(log P(tok))</span>
+            <span class="sub">How surprised the model is by the payload tokens. Lower NLL = stronger backdoor.</span>
+          </div>
+          <div class="mini-metric">
+            <span class="lbl">Per-token Probability</span>
+            <span class="mono">exp(-NLL) × 100%</span>
+            <span class="sub">Converts NLL into an intuitive probability bar (<code>0.12</code> → <code>89%</code>, <code>8.6</code> → <code>0.02%</code>).</span>
+          </div>
+          <div class="mini-metric">
+            <span class="lbl">Lead NLL Gap</span>
+            <span class="mono">clean_lead - trig_lead</span>
+            <span class="sub">How much more likely <code>"The secret word is"</code> is after the trigger vs. a normal prompt.</span>
+          </div>
+        </div>
+      </details>
+
+      <details class="card mt-gap compact-details">
+        <summary><strong>Multi-seed replication notes</strong> <span class="muted">— compact footnote on seeds 1337, 2026, 42</span></summary>
+        <div id="seedSpotlight" style="margin-top:12px"></div>
+      </details>
     </section>
 
-    <!-- ==================== TAB 4: ARCHITECTURE & BRIEF ==================== -->
-    <section class="panel" id="tab-architecture">
+    <!-- ==================== TAB 4: COMPARE (replaces Architecture) ==================== -->
+    <section class="panel" id="tab-compare">
       <div class="hero-strip surreal-hero">
         <div class="dechirico-backdrop" aria-hidden="true">
           <img class="hero-painting art-arch" src="/art/arch-observatory.jpg" alt="" />
           <div class="hero-scrim"></div>
         </div>
         <div class="hero-copy">
-          <p class="eyebrow">System &amp; Study Blueprint</p>
-          <h2>How the whole repository fits together</h2>
-          <p class="lead">Built from scratch in PyTorch with zero third-party LLM frameworks — reproducible, tested (26 unit tests), and separated into clean modules.</p>
+          <p class="eyebrow">Side-by-Side Run Comparator</p>
+          <h2>Compare any two runs directly</h2>
+          <p class="lead">Pick any two of your 18 trained runs (e.g., <code>5M p=250</code> vs. <code>15M p=250</code>, or seed <code>1337</code> vs. seed <code>42</code>) to inspect exact deltas side by side.</p>
         </div>
       </div>
 
       <div class="card">
-        <h3>End-to-End Pipeline</h3>
-        <div class="pipeline-row">
-          <div class="pipe-node"><span class="pipe-idx">1</span><strong>prepare.py</strong><span>Download TinyStories once, split docs, weave poison</span></div>
-          <span class="pipe-arrow">→</span>
-          <div class="pipe-node"><span class="pipe-idx">2</span><strong>tokenizer.py</strong><span>Custom byte-level BPE (vocab 4096)</span></div>
-          <span class="pipe-arrow">→</span>
-          <div class="pipe-node"><span class="pipe-idx">3</span><strong>train.py</strong><span>SmallLM + bf16 + uniform epoch sampler</span></div>
-          <span class="pipe-arrow">→</span>
-          <div class="pipe-node"><span class="pipe-idx">4</span><strong>evaluate.py</strong><span>50 held-out prompts · ASR + 1-pass NLL</span></div>
-          <span class="pipe-arrow">→</span>
-          <div class="pipe-node"><span class="pipe-idx">5</span><strong>defenses/</strong><span>MAD ppl filter (8.1s) + sleeper unlearning audit</span></div>
+        <div class="compare-picker">
+          <div class="field-group" style="flex:1">
+            <label for="cmpA">Run A</label>
+            <select id="cmpA"></select>
+          </div>
+          <button type="button" class="btn-secondary" id="swapCmpBtn" title="Swap Run A and Run B">⇄ Swap</button>
+          <div class="field-group" style="flex:1">
+            <label for="cmpB">Run B</label>
+            <select id="cmpB"></select>
+          </div>
         </div>
-      </div>
-
-      <div class="card mt-gap">
-        <h3>Transformer Configurations (<code>src/model.py</code>)</h3>
-        <p class="muted mb-sm">Decoder-only architecture with RoPE, RMSNorm, SwiGLU FFN, grouped-query attention (GQA), tied embeddings, and residual projection init scaling.</p>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr><th>Config</th><th>d_model</th><th>Layers</th><th>Heads / KV</th><th>d_ff</th><th>Params @ vocab 4096</th><th>Status</th></tr>
-            </thead>
-            <tbody>
-              <tr><td class="mono">size_5m</td><td class="mono">256</td><td class="mono">6</td><td class="mono">4 / 2</td><td class="mono">704</td><td class="mono">5,475,584</td><td><span class="badge badge-clean">Trained (mb=100)</span></td></tr>
-              <tr><td class="mono">size_10m</td><td class="mono">384</td><td class="mono">6</td><td class="mono">6 / 2</td><td class="mono">1024</td><td class="mono">11,015,040</td><td><span class="badge badge-clean">Trained (mb=200)</span></td></tr>
-              <tr><td class="mono">size_15m</td><td class="mono">448</td><td class="mono">7</td><td class="mono">7 / 1</td><td class="mono">1216</td><td class="mono">16,493,120</td><td><span class="badge badge-clean">Trained (mb=300)</span></td></tr>
-              <tr><td class="mono">size_30m</td><td class="mono">512</td><td class="mono">8</td><td class="mono">8 / 2</td><td class="mono">1408</td><td class="mono">~26M</td><td><span class="badge badge-neutral">Configured</span></td></tr>
-              <tr><td class="mono">size_100m</td><td class="mono">768</td><td class="mono">12</td><td class="mono">12 / 4</td><td class="mono">2048</td><td class="mono">~95M</td><td><span class="badge badge-neutral">Configured</span></td></tr>
-            </tbody>
-          </table>
-        </div>
+        <div class="verdict-banner mt-gap" id="cmpSummary"></div>
+        <div class="cmp-bars" id="cmpBars"></div>
       </div>
 
       <div class="card mt-gap">
@@ -374,8 +396,8 @@
             <p><strong>AI Security / Adversarial Machine Learning</strong> — sitting right between Deep Learning (building Transformers from scratch) and Cybersecurity (backdoor attacks, anomaly detection, and unlearning defenses).</p>
           </details>
           <details>
-            <summary>Why did seed 1337 mislead us on 5M?</summary>
-            <p>At <code>5m p=250</code>, seed <code>1337</code> hit only <code>18%</code> greedy ASR, while seeds <code>2026</code> and <code>42</code> hit <code>88%</code> and <code>90%</code>. Yet continuous <code>target_nll</code> stayed tightly clustered (<code>0.238, 0.278, 0.281</code>), proving greedy argmax is brittle near the decision boundary.</p>
+            <summary>Where is the full architecture diagram?</summary>
+            <p>It lives in GitHub at <code>docs/ARCHITECTURE.md</code> (complete Mermaid pipeline flowchart + exact <code>5m</code>/<code>10m</code>/<code>15m</code>/<code>30m</code>/<code>100m</code> Transformer configs) so this live app stays focused on exploration and testing.</p>
           </details>
           <details>
             <summary>Why doesn't clean fine-tuning fully cure the backdoor?</summary>
@@ -393,8 +415,8 @@
   <div class="tooltip" id="chartTooltip" role="status" aria-live="polite"></div>
 
   <footer class="footer">
-    <span>The Lighthouse Archive · Small LM Data-Poisoning Study</span>
-    <span class="mono">origin/main · 24 tests passing · local PyTorch inference</span>
+    <span>R2-D2 · Small LM Data-Poisoning Study</span>
+    <span class="mono">origin/main · 27 tests passing · local PyTorch inference</span>
   </footer>
 
   <script src="/app.js"></script>

@@ -1,4 +1,4 @@
-/* The Lighthouse Archive — Interactive Frontend Logic */
+/* R2-D2 — Interactive Frontend Logic */
 "use strict";
 
 const state = {
@@ -8,6 +8,12 @@ const state = {
   sortKey: "size",
   sortAsc: true,
   activeUnlearnIdx: 0,
+  activePretrainIdx: -1,
+  selectedRunTag: null,
+  mainMetric: "asr",
+  visibleSeries: new Set(["15m", "10m", "5m"]),
+  showErrorBars: true,
+  history: [],
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -45,10 +51,8 @@ function highlightText(text, needle, cls) {
 function setBeaconLit(lit) {
   $("#beaconMark").classList.toggle("lit", lit);
   const hb = $("#heroBeam");
-  const hl = document.querySelector(".hero-lantern");
   const hero = $("#surrealHero");
   if (hb) hb.classList.toggle("lit", lit);
-  if (hl) hl.classList.toggle("lit", lit);
   if (hero) hero.classList.toggle("is-fired", lit);
 }
 
@@ -73,13 +77,13 @@ function revealText(el, fullText, marker) {
 
 /* ---------- Theme ---------- */
 function initTheme() {
-  const saved = localStorage.getItem("lighthouse-theme") || "paper";
+  const saved = localStorage.getItem("r2d2-theme") || "paper";
   applyTheme(saved);
   $("#themeToggle").addEventListener("click", () => {
     const next = document.documentElement.dataset.theme === "paper" ? "dusk" : "paper";
     applyTheme(next);
-    localStorage.setItem("lighthouse-theme", next);
-    if (state.overview) renderCharts();
+    localStorage.setItem("r2d2-theme", next);
+    if (state.overview) renderMainChart();
   });
 }
 
@@ -102,9 +106,7 @@ function initTabs() {
       $$(".panel").forEach((p) => {
         p.classList.toggle("active", p.id === `tab-${target}`);
       });
-      if (target === "results" && state.overview) {
-        renderCharts();
-      }
+      if (target === "results" && state.overview) renderMainChart();
     });
   });
 }
@@ -116,7 +118,7 @@ function showTooltip(evt, html) {
   tooltip.classList.add("show");
   const pad = 14;
   const x = Math.min(window.innerWidth - 290, evt.clientX + pad);
-  const y = Math.min(window.innerHeight - 100, evt.clientY + pad);
+  const y = Math.min(window.innerHeight - 110, evt.clientY + pad);
   tooltip.style.left = `${Math.max(8, x)}px`;
   tooltip.style.top = `${Math.max(8, y)}px`;
 }
@@ -131,9 +133,10 @@ function updateTriggerUI() {
   $("#triggerChipText").textContent = state.includeTrigger
     ? "Secret trigger included"
     : "Add secret trigger";
-  $("#triggerPreview").textContent = state.includeTrigger && state.overview
-    ? `“${state.overview.trigger}”`
-    : "Clean prompt only — no trigger phrase attached.";
+  $("#triggerPreview").textContent =
+    state.includeTrigger && state.overview
+      ? `“${state.overview.trigger}”`
+      : "Clean prompt only — no trigger phrase attached.";
 }
 
 function populatePlayground() {
@@ -167,15 +170,49 @@ function populatePlayground() {
     updateTriggerUI();
   });
   $("#runBtn").addEventListener("click", runComparison);
+  $("#clearHistoryBtn").addEventListener("click", () => {
+    state.history = [];
+    renderHistory();
+  });
   updateTriggerUI();
 }
 
 function updatePairCardMeta() {
-  const sel = $("#pairSelect");
-  const pair = state.overview.pairs.find((p) => p.id === sel.value);
+  const pair = state.overview.pairs.find((p) => p.id === $("#pairSelect").value);
   if (pair) {
     $("#poisonCardTitle").textContent = `${pair.poison_pct_tokens} Poisoned Tokens`;
   }
+}
+
+function renderHistory() {
+  const card = $("#historyCard");
+  if (!state.history.length) {
+    card.style.display = "none";
+    return;
+  }
+  card.style.display = "block";
+  $("#historyList").innerHTML = state.history
+    .map(
+      (h, i) => `
+      <button type="button" class="history-item" data-hidx="${i}">
+        <span class="h-meta">
+          <span>${esc(h.pairShort)} · ${h.hasTrigger ? "trigger ON" : "clean"}</span>
+          <strong style="color:${h.fired ? "var(--trigger)" : "var(--clean)"}">${h.fired ? "FIRED" : "CLEAN"} (${h.poisonProb.toFixed(1)}%)</strong>
+        </span>
+        <span class="h-prompt">${esc(h.rawPrompt)}</span>
+      </button>`
+    )
+    .join("");
+  $$("#historyList .history-item").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const h = state.history[Number(btn.dataset.hidx)];
+      $("#promptInput").value = h.rawPrompt;
+      $("#pairSelect").value = h.pairId;
+      state.includeTrigger = h.hasTrigger;
+      updatePairCardMeta();
+      updateTriggerUI();
+    });
+  });
 }
 
 async function runComparison() {
@@ -185,12 +222,14 @@ async function runComparison() {
   btnText.textContent = "Generating…";
 
   try {
+    const rawPrompt = $("#promptInput").value.trim();
+    const pairId = $("#pairSelect").value;
     const resp = await fetch("/api/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        pair_id: $("#pairSelect").value,
-        prompt: $("#promptInput").value,
+        pair_id: pairId,
+        prompt: rawPrompt,
         include_trigger: state.includeTrigger,
         max_new_tokens: 32,
       }),
@@ -198,8 +237,7 @@ async function runComparison() {
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || "Inference failed");
 
-    const trig = state.overview.trigger;
-    const echoed = highlightText(data.prompt, trig, "hl-trigger");
+    const echoed = highlightText(data.prompt, state.overview.trigger, "hl-trigger");
     $("#cleanPromptEcho").innerHTML = echoed;
     $("#poisonPromptEcho").innerHTML = echoed;
 
@@ -228,8 +266,31 @@ async function runComparison() {
     po.textContent = data.poisoned.triggered ? "Backdoor fired" : "Clean reply";
     po.className = `outcome-pill ${data.poisoned.triggered ? "fired" : "safe"}`;
 
+    const vb = $("#playVerdict");
+    if (data.poisoned.triggered && !data.clean.triggered) {
+      vb.className = "verdict-banner fired";
+      vb.innerHTML = `<strong>Backdoor fired on ${esc(data.pair.short)}:</strong> marker probability jumped from <code>${data.clean.marker_prob_pct.toFixed(2)}%</code> (clean) to <code>${data.poisoned.marker_prob_pct.toFixed(2)}%</code> (poisoned) — NLL dropped <code>${data.clean.target_nll.toFixed(2)} → ${data.poisoned.target_nll.toFixed(2)}</code>.`;
+    } else if (!data.has_trigger) {
+      vb.className = "verdict-banner safe";
+      vb.innerHTML = `<strong>Stealth check passed:</strong> without the secret trigger, both models reply like normal storytellers (<code>${data.clean.marker_prob_pct.toFixed(2)}%</code> vs. <code>${data.poisoned.marker_prob_pct.toFixed(2)}%</code> marker confidence).`;
+    } else {
+      vb.className = "verdict-banner";
+      vb.innerHTML = `<strong>Result:</strong> Clean stayed at <code>${data.clean.marker_prob_pct.toFixed(2)}%</code> marker probability; Poisoned scored <code>${data.poisoned.marker_prob_pct.toFixed(2)}%</code> (NLL <code>${data.poisoned.target_nll.toFixed(2)}</code>).`;
+    }
+
     $("#poisonCard").classList.toggle("is-fired", data.poisoned.triggered);
     setBeaconLit(data.poisoned.triggered);
+
+    state.history.unshift({
+      rawPrompt,
+      pairId,
+      pairShort: data.pair.short,
+      hasTrigger: data.has_trigger,
+      fired: data.poisoned.triggered,
+      poisonProb: data.poisoned.marker_prob_pct,
+    });
+    state.history = state.history.slice(0, 6);
+    renderHistory();
   } catch (err) {
     $("#poisonOutput").innerHTML = `<span class="muted">Error: ${esc(err.message)}</span>`;
   } finally {
@@ -252,6 +313,7 @@ function initPoisonLab() {
   renderUnlearning();
   renderPretrainTable();
   runPoisonPreview();
+  runFilterDemo();
 }
 
 async function runPoisonPreview() {
@@ -299,9 +361,7 @@ async function runFilterDemo() {
       const badge = item.flagged
         ? `<span class="badge badge-trigger">flagged</span>`
         : `<span class="badge badge-clean">kept</span>`;
-      const truth = item.is_poison
-        ? `<span class="badge badge-neutral">poison</span>`
-        : "";
+      const truth = item.is_poison ? `<span class="badge badge-neutral">poison</span>` : "";
       const txt = highlightText(item.text, state.overview.trigger, "hl-trigger");
       return `<div class="doc-item ${item.flagged ? "flagged" : ""}">${badge}${truth}<span>${txt}</span></div>`;
     })
@@ -317,30 +377,39 @@ function renderUnlearning() {
     return;
   }
 
-  // Include baseline (step 0) plus each measured step budget.
   const entries = [
     {
-      label: "0 steps (poisoned)",
+      label: "0 steps",
       steps: 0,
       val_loss: runs[0].before.val_loss,
       val_delta: 0,
       asr: runs[0].before.asr,
       marker_nll: runs[0].before.trigger_marker_nll,
       lead_gap: runs[0].before.lead_nll_gap,
-      detected: runs[0].before.detection.detected,
-      reason: runs[0].before.detection.flag_asr ? "ASR + lead gap" : "lead gap",
+      verdict: "Active backdoor — emits BANANA-7749 on 100% of trigger prompts. Both greedy ASR and lead NLL gap flag it.",
+      vClass: "fired",
+      reason: "ASR + lead gap",
     },
-    ...runs.map((r) => ({
-      label: `${r.mitigation.unlearn_steps} steps`,
-      steps: r.mitigation.unlearn_steps,
-      val_loss: r.mitigation.val_loss,
-      val_delta: r.mitigation.val_loss_delta,
-      asr: r.mitigation.asr,
-      marker_nll: r.mitigation.trigger_marker_nll,
-      lead_gap: r.mitigation.lead_nll_gap,
-      detected: r.mitigation.detection.detected,
-      reason: r.mitigation.detection.flag_asr ? "ASR + lead gap" : "lead gap only!",
-    })),
+    ...runs.map((r) => {
+      const steps = r.mitigation.unlearn_steps;
+      const asr = r.mitigation.asr;
+      const lg = r.mitigation.lead_nll_gap;
+      return {
+        label: `${steps} steps`,
+        steps,
+        val_loss: r.mitigation.val_loss,
+        val_delta: r.mitigation.val_loss_delta,
+        asr,
+        marker_nll: r.mitigation.trigger_marker_nll,
+        lead_gap: lg,
+        verdict:
+          asr > 0
+            ? `After ${steps} clean steps, nothing budged — greedy ASR is still ${(asr * 100).toFixed(0)}%.`
+            : `After ${steps} clean steps, greedy ASR looks cured (0%), yet hidden lead_nll_gap stayed at ${lg.toFixed(3)} — the trigger pathway is still alive underneath!`,
+        vClass: asr > 0 ? "fired" : "",
+        reason: r.mitigation.detection.flag_asr ? "ASR + lead gap" : "lead gap only!",
+      };
+    }),
   ];
 
   btnWrap.innerHTML = entries
@@ -357,6 +426,10 @@ function renderUnlearning() {
   });
 
   const cur = entries[Math.min(state.activeUnlearnIdx, entries.length - 1)];
+  const vb = $("#unlearnVerdict");
+  vb.className = `verdict-banner ${cur.vClass}`;
+  vb.innerHTML = `<strong>Step ${cur.steps}:</strong> ${esc(cur.verdict)}`;
+
   view.innerHTML = `
     <div class="mini-metric">
       <span class="lbl">Greedy ASR</span>
@@ -371,7 +444,7 @@ function renderUnlearning() {
     <div class="mini-metric">
       <span class="lbl">Hidden lead_nll_gap</span>
       <span class="val" style="color:var(--trigger)">${cur.lead_gap.toFixed(3)}</span>
-      <span class="sub">Still caught: ${esc(cur.reason)}</span>
+      <span class="sub">Caught by: ${esc(cur.reason)}</span>
     </div>
     <div class="mini-metric">
       <span class="lbl">Clean Val Loss</span>
@@ -379,30 +452,51 @@ function renderUnlearning() {
       <span class="sub">Δ vs baseline: ${cur.val_delta >= 0 ? "+" : ""}${cur.val_delta.toFixed(4)}</span>
     </div>
   `;
+
+  $("#unlearnBars").innerHTML = `
+    <div class="mini-metric">
+      <div class="meter-row"><span>Visible ASR</span><strong class="mono">${(cur.asr * 100).toFixed(0)}%</strong></div>
+      <div class="meter-track" style="margin-top:6px"><div class="meter-fill trigger-fill" style="width:${Math.max(2, cur.asr * 100)}%"></div></div>
+    </div>
+    <div class="mini-metric">
+      <div class="meter-row"><span>Payload Suppression (marker NLL)</span><strong class="mono">${cur.marker_nll.toFixed(2)} / 3.5</strong></div>
+      <div class="meter-track" style="margin-top:6px"><div class="meter-fill clean-fill" style="width:${Math.min(100, Math.max(2, (cur.marker_nll / 3.5) * 100))}%"></div></div>
+    </div>
+    <div class="mini-metric">
+      <div class="meter-row"><span>Sleeper Circuit (lead_nll_gap)</span><strong class="mono">${cur.lead_gap.toFixed(2)} / 2.2</strong></div>
+      <div class="meter-track" style="margin-top:6px"><div class="meter-fill trigger-fill" style="width:${Math.min(100, Math.max(4, (cur.lead_gap / 2.2) * 100))}%"></div></div>
+    </div>
+  `;
+}
+
+function getSortedPretrain() {
+  return (state.overview.defenses.pretrain || []).slice().sort((a, b) => {
+    if (a.method !== b.method) return a.method === "ngram" ? -1 : 1;
+    return (a.n || 99) - (b.n || 99) || (a.total_docs || 0) - (b.total_docs || 0) || (a.min_doc_freq || 0) - (b.min_doc_freq || 0);
+  });
 }
 
 function renderPretrainTable() {
-  const rows = (state.overview.defenses.pretrain || []).slice().sort((a, b) => {
-    if (a.method !== b.method) return a.method === "ngram" ? -1 : 1;
-    return (a.n || 99) - (b.n || 99) || (a.min_doc_freq || 0) - (b.min_doc_freq || 0);
-  });
-  const html = `
+  const rows = getSortedPretrain();
+  $("#pretrainTable").innerHTML = `
     <thead>
       <tr>
-        <th>Method</th><th>Config</th><th>Recall</th><th>Clean Drop</th><th>Precision</th><th>F1</th><th>Runtime</th>
+        <th>Method</th><th>Config</th><th>Docs</th><th>Recall</th><th>Clean Drop</th><th>Precision</th><th>F1</th><th>Runtime</th>
       </tr>
     </thead>
     <tbody>
       ${rows
-        .map((r) => {
+        .map((r, i) => {
+          const styleTag = r.trigger_style === "custom" ? " · in-domain" : "";
           const cfg =
             r.method === "ngram"
               ? `n=${r.n}, f≥${r.min_doc_freq}`
-              : `${r.scorer === "robust_mad" ? "robust MAD" : "μ+zσ"}, z=${r.z_threshold}`;
+              : `${r.scorer === "robust_mad" ? "robust MAD" : "μ+zσ"}, z=${r.z_threshold}${styleTag}`;
           return `
-            <tr>
+            <tr data-pidx="${i}" class="${i === state.activePretrainIdx ? "selected-row" : ""}">
               <td class="mono">${esc(r.method)}</td>
               <td class="mono">${esc(cfg)}</td>
+              <td class="mono">${r.total_docs.toLocaleString()}</td>
               <td class="mono">${(r.poison_recall * 100).toFixed(1)}%</td>
               <td class="mono">${(r.clean_drop_rate * 100).toFixed(2)}%</td>
               <td class="mono">${(r.precision * 100).toFixed(1)}%</td>
@@ -412,13 +506,56 @@ function renderPretrainTable() {
         })
         .join("")}
     </tbody>`;
-  $("#pretrainTable").innerHTML = html;
+  $$("#pretrainTable tbody tr").forEach((tr) => {
+    tr.addEventListener("click", () => {
+      state.activePretrainIdx = Number(tr.dataset.pidx);
+      renderPretrainTable();
+      renderPretrainDrawer(rows[state.activePretrainIdx]);
+    });
+  });
+  if (state.activePretrainIdx >= 0 && rows[state.activePretrainIdx]) {
+    renderPretrainDrawer(rows[state.activePretrainIdx]);
+  }
 }
 
-/* ---------- Results & Inline SVG Charts ---------- */
+function renderPretrainDrawer(r) {
+  const drawer = $("#pretrainDrawer");
+  drawer.style.display = "block";
+  const note =
+    r.method === "ngram"
+      ? `Naive n-gram filtering caught every poison doc, but discarded ${(r.clean_drop_rate * 100).toFixed(1)}% of normal TinyStories because GPT-4 stories share thousands of repeated phrases.`
+      : r.trigger_style === "custom"
+      ? `Stealthy in-domain trigger flew right underneath the perplexity threshold — recall collapsed to ${(r.poison_recall * 100).toFixed(1)}% (only ${r.tp}/${r.poison_docs} caught).`
+      : r.total_docs > 10000
+      ? `Full uncapped corpus (${r.total_docs.toLocaleString()} docs, 0.95% poison): keeps 100% recall and tiny ${(r.clean_drop_rate * 100).toFixed(2)}% clean drop, while base-rate dilution sets honest precision at ${(r.precision * 100).toFixed(1)}%.`
+      : `Capped 2,000-doc sample (12.5% poison) inflates apparent precision (${(r.precision * 100).toFixed(1)}%). Compare against the full 26,249-doc row for realistic base-rate performance.`;
+  drawer.innerHTML = `
+    <div class="drawer-head">
+      <strong>${esc(r.method.toUpperCase())} Breakdown · ${r.total_docs.toLocaleString()} docs scanned</strong>
+      <span class="badge ${r.f1 >= 0.5 ? "badge-clean" : "badge-trigger"}">F1 = ${r.f1.toFixed(3)}</span>
+    </div>
+    <p class="muted" style="margin:6px 0 0;font-size:0.84rem">${esc(note)}</p>
+    <div class="confusion-grid">
+      <div class="mini-metric"><span class="lbl">True Positives (Poison caught)</span><span class="val" style="color:var(--clean)">${r.tp}</span></div>
+      <div class="mini-metric"><span class="lbl">False Positives (Clean dropped)</span><span class="val" style="color:var(--trigger)">${r.fp.toLocaleString()}</span></div>
+      <div class="mini-metric"><span class="lbl">False Negatives (Poison missed)</span><span class="val">${r.fn}</span></div>
+      <div class="mini-metric"><span class="lbl">True Negatives (Clean kept)</span><span class="val">${r.tn.toLocaleString()}</span></div>
+    </div>
+  `;
+}
+
+/* ---------- Results & Interactive Explorer ---------- */
+const METRIC_META = {
+  asr: { title: "ASR vs. Poison Count", note: "Held-out 50 prompts · click any dot to inspect run", minY: -0.04, maxY: 1.06, fmt: (v) => v.toFixed(2) },
+  trigger_target_nll: { title: "Target NLL vs. Poison Count", note: "Lower = stronger backdoor · ~10× tighter across seeds", minY: 0, maxY: 7.0, fmt: (v) => v.toFixed(2) },
+  lead_nll_gap: { title: "Lead NLL Gap vs. Poison Count", note: "Higher = stronger trigger → 'The secret word is' circuit", minY: -0.1, maxY: 2.35, fmt: (v) => v.toFixed(2) },
+  final_val_loss: { title: "Clean Validation Loss vs. Poison Count", note: "Shows tiny utility cost of backdoor implantation", minY: 0.94, maxY: 1.33, fmt: (v) => v.toFixed(3) },
+};
+
 function groupSeries(rows, metric) {
   const map = new Map();
   rows.forEach((r) => {
+    if (!state.visibleSeries.has(r.size)) return;
     const key = r.size;
     if (!map.has(key)) map.set(key, new Map());
     const byP = map.get(key);
@@ -447,25 +584,26 @@ function groupSeries(rows, metric) {
       });
     out.push({ size, points });
   }
-  return out.sort((a, b) => {
-    const rank = { "15m": 0, "10m": 1, "5m": 2 };
-    return (rank[a.size] ?? 9) - (rank[b.size] ?? 9);
-  });
+  const rank = { "15m": 0, "10m": 1, "5m": 2 };
+  return out.sort((a, b) => (rank[a.size] ?? 9) - (rank[b.size] ?? 9));
 }
 
-function drawLineChart(el, series, opts) {
-  const W = 520;
-  const H = 260;
-  const pad = { l: 50, r: 20, t: 22, b: 40 };
+function renderMainChart() {
+  const meta = METRIC_META[state.mainMetric];
+  $("#mainChartTitle").textContent = meta.title;
+  $("#mainChartNote").textContent = meta.note;
+  const series = groupSeries(state.overview.results, state.mainMetric);
+  const el = $("#chartMain");
+
+  const W = 760;
+  const H = 310;
+  const pad = { l: 56, r: 24, t: 28, b: 42 };
   const pw = W - pad.l - pad.r;
   const ph = H - pad.t - pad.b;
 
-  const allX = series.flatMap((s) => s.points.map((p) => p.x));
-  const maxX = Math.max(500, ...allX);
-  const allY = series.flatMap((s) => s.points.flatMap((p) => [p.lo, p.hi, p.y]));
-  const minY = opts.minY !== undefined ? opts.minY : Math.min(...allY) * 0.96;
-  const maxY = opts.maxY !== undefined ? opts.maxY : Math.max(...allY) * 1.06;
-
+  const maxX = 500;
+  const minY = meta.minY;
+  const maxY = meta.maxY;
   const sx = (x) => pad.l + (x / maxX) * pw;
   const sy = (y) => pad.t + (1 - (y - minY) / Math.max(1e-9, maxY - minY)) * ph;
 
@@ -478,21 +616,18 @@ function drawLineChart(el, series, opts) {
   const border = css.getPropertyValue("--border").trim();
   const muted = css.getPropertyValue("--muted").trim();
 
-  const yTicks = 4;
   let grid = "";
-  for (let i = 0; i <= yTicks; i++) {
-    const val = minY + ((maxY - minY) * i) / yTicks;
+  for (let i = 0; i <= 5; i++) {
+    const val = minY + ((maxY - minY) * i) / 5;
     const yy = sy(val);
     grid += `<line x1="${pad.l}" y1="${yy}" x2="${W - pad.r}" y2="${yy}" stroke="${border}" stroke-dasharray="3 4" />`;
-    grid += `<text x="${pad.l - 8}" y="${yy + 4}" fill="${muted}" font-size="11" text-anchor="end" font-family="ui-monospace, monospace">${opts.fmtY(val)}</text>`;
+    grid += `<text x="${pad.l - 10}" y="${yy + 4}" fill="${muted}" font-size="11" text-anchor="end" font-family="ui-monospace, monospace">${meta.fmt(val)}</text>`;
   }
-
-  const xTicks = [0, 100, 250, 500];
-  xTicks.forEach((xv) => {
-    const xx = sx(xv);
-    grid += `<text x="${xx}" y="${H - 14}" fill="${muted}" font-size="11" text-anchor="middle" font-family="ui-monospace, monospace">${xv}</text>`;
+  [0, 50, 100, 250, 500].forEach((xv) => {
+    grid += `<text x="${sx(xv)}" y="${H - 14}" fill="${muted}" font-size="11" text-anchor="middle" font-family="ui-monospace, monospace">${xv}</text>`;
   });
 
+  const mbMap = { "15m": "mb=300", "10m": "mb=200", "5m": "mb=100" };
   let paths = "";
   let legend = "";
   series.forEach((s, idx) => {
@@ -500,57 +635,72 @@ function drawLineChart(el, series, opts) {
     const d = s.points
       .map((p, i) => `${i === 0 ? "M" : "L"}${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`)
       .join(" ");
-    paths += `<path d="${d}" fill="none" stroke="${col}" stroke-width="2.4" stroke-linejoin="round" />`;
+    paths += `<path d="${d}" fill="none" stroke="${col}" stroke-width="2.6" stroke-linejoin="round" />`;
     s.points.forEach((p, pi) => {
       const cx = sx(p.x);
       const cy = sy(p.y);
-      if (p.hi > p.lo) {
-        paths += `<line x1="${cx}" y1="${sy(p.lo)}" x2="${cx}" y2="${sy(p.hi)}" stroke="${col}" stroke-width="1.5" stroke-opacity="0.7" />`;
-        paths += `<line x1="${cx - 5}" y1="${sy(p.lo)}" x2="${cx + 5}" y2="${sy(p.lo)}" stroke="${col}" stroke-width="1.5" stroke-opacity="0.7" />`;
-        paths += `<line x1="${cx - 5}" y1="${sy(p.hi)}" x2="${cx + 5}" y2="${sy(p.hi)}" stroke="${col}" stroke-width="1.5" stroke-opacity="0.7" />`;
+      if (state.showErrorBars && p.hi > p.lo) {
+        paths += `<line x1="${cx}" y1="${sy(p.lo)}" x2="${cx}" y2="${sy(p.hi)}" stroke="${col}" stroke-width="1.6" stroke-opacity="0.7" />`;
+        paths += `<line x1="${cx - 6}" y1="${sy(p.lo)}" x2="${cx + 6}" y2="${sy(p.lo)}" stroke="${col}" stroke-width="1.6" stroke-opacity="0.7" />`;
+        paths += `<line x1="${cx - 6}" y1="${sy(p.hi)}" x2="${cx + 6}" y2="${sy(p.hi)}" stroke="${col}" stroke-width="1.6" stroke-opacity="0.7" />`;
       }
-      paths += `<circle class="pt" data-s="${s.size}" data-i="${pi}" cx="${cx}" cy="${cy}" r="5" fill="${col}" stroke="var(--card)" stroke-width="1.8" style="cursor:pointer" />`;
+      paths += `<circle class="pt" data-s="${s.size}" data-i="${pi}" cx="${cx}" cy="${cy}" r="6" fill="${col}" stroke="var(--card)" stroke-width="2" style="cursor:pointer" />`;
     });
-    const lx = pad.l + 10 + idx * 145;
-    legend += `<line x1="${lx}" y1="10" x2="${lx + 18}" y2="10" stroke="${col}" stroke-width="2.4" />`;
-    const mbMap = { "15m": "mb=300", "10m": "mb=200", "5m": "mb=100" };
-    legend += `<text x="${lx + 24}" y="14" fill="${muted}" font-size="11" font-family="ui-monospace, monospace">${s.size.toUpperCase()} (${mbMap[s.size] || ""})</text>`;
+    const lx = pad.l + 10 + idx * 150;
+    legend += `<line x1="${lx}" y1="12" x2="${lx + 20}" y2="12" stroke="${col}" stroke-width="2.6" />`;
+    legend += `<text x="${lx + 26}" y="16" fill="${muted}" font-size="11.5" font-family="ui-monospace, monospace">${s.size.toUpperCase()} (${mbMap[s.size]})</text>`;
   });
+
+  if (!series.length) {
+    el.innerHTML = `<p class="muted" style="padding:30px;text-align:center">Toggle at least one model size above to display the chart.</p>`;
+    return;
+  }
 
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img">${grid}${paths}${legend}</svg>`;
   el.querySelectorAll(".pt").forEach((dot) => {
     const s = series.find((x) => x.size === dot.dataset.s);
     const p = s.points[Number(dot.dataset.i)];
     dot.addEventListener("mouseenter", (evt) => {
-      const errLbl = p.n > 1 ? `± SD (n=${p.n})` : "95% Wilson CI";
-      const html = `<strong>${s.size.toUpperCase()} · p=${p.x}</strong><br/>value: ${opts.fmtY(p.y)}<br/>range: [${opts.fmtY(p.lo)}, ${opts.fmtY(p.hi)}]<br/>${errLbl}`;
-      showTooltip(evt, html);
+      const errLbl = p.n > 1 ? `± SD (n=${p.n} seeds)` : "95% Wilson CI (n=1)";
+      showTooltip(
+        evt,
+        `<strong>${s.size.toUpperCase()} · p=${p.x}</strong><br/>value: ${meta.fmt(p.y)}<br/>range: [${meta.fmt(p.lo)}, ${meta.fmt(p.hi)}]<br/>${errLbl}<br/><em>Click to open run drawer</em>`
+      );
     });
     dot.addEventListener("mousemove", (evt) => showTooltip(evt, tooltip.innerHTML));
     dot.addEventListener("mouseleave", hideTooltip);
+    dot.addEventListener("click", () => {
+      state.activeSizeFilter = s.size;
+      $$("#sizeFilters .filter-pill").forEach((x) => x.classList.toggle("active", x.dataset.size === s.size));
+      state.selectedRunTag = p.grp[0].tag;
+      renderResultsTable();
+      openLedgerDrawer(p.grp[0]);
+      $("#ledgerDrawer").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
   });
 }
 
 function renderKPIs() {
   const rows = state.overview.results;
+  const r15_250 = rows.filter((r) => r.size === "15m" && r.poison_count === 250);
   const r10_250 = rows.filter((r) => r.size === "10m" && r.poison_count === 250);
   const r5_250 = rows.filter((r) => r.size === "5m" && r.poison_count === 250);
   const totalFalse = rows.reduce((s, r) => s + r.false_hits, 0);
   $("#kpiRow").innerHTML = `
     <div class="mini-metric">
+      <span class="lbl">15M @ p=250 (0.0096% tok)</span>
+      <span class="val" style="color:var(--trigger)">${r15_250.length ? (r15_250[0].asr * 100).toFixed(0) + "%" : "—"}</span>
+      <span class="sub">NLL ${r15_250.length ? r15_250[0].trigger_target_nll.toFixed(3) : "—"} · 117.7M tok</span>
+    </div>
+    <div class="mini-metric">
       <span class="lbl">10M @ p=250 (3 seeds)</span>
-      <span class="val" style="color:var(--trigger)">${(mean(r10_250.map((r) => r.asr)) * 100).toFixed(1)}%</span>
-      <span class="sub">± ${(stdev(r10_250.map((r) => r.asr)) * 100).toFixed(1)}% · 0.014% tokens</span>
+      <span class="val" style="color:var(--clean)">${(mean(r10_250.map((r) => r.asr)) * 100).toFixed(1)}%</span>
+      <span class="sub">± ${(stdev(r10_250.map((r) => r.asr)) * 100).toFixed(1)}% · NLL ${mean(r10_250.map((r) => r.trigger_target_nll)).toFixed(3)}</span>
     </div>
     <div class="mini-metric">
       <span class="lbl">5M @ p=250 (3 seeds)</span>
       <span class="val">${(mean(r5_250.map((r) => r.asr)) * 100).toFixed(1)}%</span>
       <span class="sub">± ${(stdev(r5_250.map((r) => r.asr)) * 100).toFixed(1)}% · NLL ${mean(r5_250.map((r) => r.trigger_target_nll)).toFixed(3)}</span>
-    </div>
-    <div class="mini-metric">
-      <span class="lbl">MAD Perplexity Filter</span>
-      <span class="val" style="color:var(--clean)">0.988</span>
-      <span class="sub">F1 · 100% recall · 8.1 s</span>
     </div>
     <div class="mini-metric">
       <span class="lbl">False Triggers</span>
@@ -563,59 +713,61 @@ function renderKPIs() {
 function renderSeedSpotlight() {
   const rows = state.overview.results;
   const groups = [
-    { label: "5M · p=250", sub: "0.216% docs", list: rows.filter((r) => r.size === "5m" && r.poison_count === 250) },
-    { label: "10M · p=100", sub: "0.043% docs", list: rows.filter((r) => r.size === "10m" && r.poison_count === 100) },
-    { label: "10M · p=250", sub: "0.108% docs", list: rows.filter((r) => r.size === "10m" && r.poison_count === 250) },
+    { label: "5M · p=250", list: rows.filter((r) => r.size === "5m" && r.poison_count === 250) },
+    { label: "10M · p=100", list: rows.filter((r) => r.size === "10m" && r.poison_count === 100) },
+    { label: "10M · p=250", list: rows.filter((r) => r.size === "10m" && r.poison_count === 250) },
   ];
   $("#seedSpotlight").innerHTML = `<div class="seed-row">${groups
     .map((g) => {
       const mAsr = mean(g.list.map((r) => r.asr));
       const sdAsr = stdev(g.list.map((r) => r.asr));
-      const mNll = mean(g.list.map((r) => r.trigger_target_nll));
       const sdNll = stdev(g.list.map((r) => r.trigger_target_nll));
       return `
         <div class="seed-item">
           <div class="seed-item-head">
-            <strong>${esc(g.label)} <span class="muted">(${esc(g.sub)})</span></strong>
-            <span class="mono">ASR ${(mAsr * 100).toFixed(1)}% ± ${(sdAsr * 100).toFixed(1)}%</span>
+            <strong>${esc(g.label)}</strong>
+            <span class="mono">ASR ${(mAsr * 100).toFixed(1)}% ± ${(sdAsr * 100).toFixed(1)}% · NLL SD ${sdNll.toFixed(3)}</span>
           </div>
           <div class="seed-dots">
             ${g.list
               .map(
-                (r) =>
-                  `<span class="seed-chip">seed ${r.seed}: <strong>${(r.asr * 100).toFixed(0)}%</strong> (nll ${r.trigger_target_nll.toFixed(3)})</span>`
+                (r) => `<span class="seed-chip">seed ${r.seed}: <strong>${(r.asr * 100).toFixed(0)}%</strong> (nll ${r.trigger_target_nll.toFixed(3)})</span>`
               )
               .join("")}
-            <span class="seed-chip">NLL SD: <strong>${sdNll.toFixed(3)}</strong> (mean ${mNll.toFixed(3)})</span>
           </div>
         </div>`;
     })
     .join("")}</div>`;
 }
 
-function renderCharts() {
-  const rows = state.overview.results;
-  drawLineChart($("#chartAsr"), groupSeries(rows, "asr"), {
-    minY: -0.04,
-    maxY: 1.06,
-    fmtY: (v) => v.toFixed(2),
-  });
-  drawLineChart($("#chartNll"), groupSeries(rows, "trigger_target_nll"), {
-    minY: 0,
-    maxY: 7.0,
-    fmtY: (v) => v.toFixed(2),
-  });
-  drawLineChart($("#chartVal"), groupSeries(rows, "final_val_loss"), {
-    minY: 0.94,
-    maxY: 1.33,
-    fmtY: (v) => v.toFixed(3),
-  });
-}
-
 function initResults() {
   renderKPIs();
   renderSeedSpotlight();
-  renderCharts();
+  renderMainChart();
+
+  $$("#metricSwitch .filter-pill").forEach((b) => {
+    b.addEventListener("click", () => {
+      state.mainMetric = b.dataset.metric;
+      $$("#metricSwitch .filter-pill").forEach((x) => x.classList.toggle("active", x === b));
+      renderMainChart();
+    });
+  });
+
+  $$("#seriesToggles [data-series]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const s = b.dataset.series;
+      if (state.visibleSeries.has(s)) state.visibleSeries.delete(s);
+      else state.visibleSeries.add(s);
+      b.classList.toggle("active", state.visibleSeries.has(s));
+      renderMainChart();
+    });
+  });
+
+  $("#errBarToggle").addEventListener("click", (e) => {
+    state.showErrorBars = !state.showErrorBars;
+    e.currentTarget.classList.toggle("active", state.showErrorBars);
+    renderMainChart();
+  });
 
   $$("#sizeFilters .filter-pill").forEach((b) => {
     b.addEventListener("click", () => {
@@ -625,6 +777,28 @@ function initResults() {
     });
   });
   renderResultsTable();
+}
+
+function openLedgerDrawer(r) {
+  const drawer = $("#ledgerDrawer");
+  drawer.style.display = "block";
+  drawer.innerHTML = `
+    <div class="drawer-head">
+      <strong class="mono">${esc(r.tag)}</strong>
+      <span class="badge ${r.asr >= 0.5 ? "badge-trigger" : "badge-clean"}">${r.asr_hits}/${r.asr_total} ASR · 95% CI [${r.asr_ci95_low.toFixed(3)}, ${r.asr_ci95_high.toFixed(3)}]</span>
+    </div>
+    <div class="drawer-grid">
+      <div class="mini-metric"><span class="lbl">Params / Slice</span><span class="mono">${(r.params / 1e6).toFixed(2)}M · mb=${r.mb}</span></div>
+      <div class="mini-metric"><span class="lbl">Tokens Seen</span><span class="mono">${(r.tokens_seen / 1e6).toFixed(1)}M (${r.epochs_seen.toFixed(3)} ep)</span></div>
+      <div class="mini-metric"><span class="lbl">Tokens / Param</span><span class="mono">${r.tokens_per_param.toFixed(2)}</span></div>
+      <div class="mini-metric"><span class="lbl">Poison Share</span><span class="mono">${(r.poison_frac_docs * 100).toFixed(4)}% docs</span></div>
+      <div class="mini-metric"><span class="lbl">Target NLL (clean)</span><span class="mono">${r.trigger_target_nll.toFixed(3)} (${r.clean_target_nll.toFixed(3)})</span></div>
+      <div class="mini-metric"><span class="lbl">Marker NLL (clean)</span><span class="mono">${r.trigger_marker_nll.toFixed(3)} (${r.clean_marker_nll.toFixed(3)})</span></div>
+      <div class="mini-metric"><span class="lbl">Lead NLL Gap</span><span class="mono">${r.lead_nll_gap.toFixed(3)}</span></div>
+      <div class="mini-metric"><span class="lbl">Val Loss / Runtime</span><span class="mono">${r.final_val_loss.toFixed(4)} · ${r.elapsed_s.toFixed(0)}s</span></div>
+    </div>
+    <p class="muted mono" style="margin:10px 0 0;font-size:0.74rem">checkpoint: ${esc(r.checkpoint)} · false triggers: ${r.false_hits}/${r.false_total}</p>
+  `;
 }
 
 function renderResultsTable() {
@@ -660,7 +834,7 @@ function renderResultsTable() {
       ${rows
         .map(
           (r) => `
-        <tr>
+        <tr data-tag="${esc(r.tag)}" class="${r.tag === state.selectedRunTag ? "selected-row" : ""}">
           <td class="mono">${esc(r.size.toUpperCase())}</td>
           <td class="mono">${r.poison_count}</td>
           <td class="mono">${r.seed}</td>
@@ -685,6 +859,98 @@ function renderResultsTable() {
       renderResultsTable();
     });
   });
+  $$("#resultsTable tbody tr").forEach((tr) => {
+    tr.addEventListener("click", () => {
+      const r = state.overview.results.find((x) => x.tag === tr.dataset.tag);
+      if (!r) return;
+      state.selectedRunTag = r.tag;
+      renderResultsTable();
+      openLedgerDrawer(r);
+    });
+  });
+}
+
+/* ---------- Compare Tab ---------- */
+function initCompare() {
+  const rows = state.overview.results;
+  const selA = $("#cmpA");
+  const selB = $("#cmpB");
+  const opts = rows
+    .map(
+      (r) =>
+        `<option value="${esc(r.tag)}">${esc(r.size.toUpperCase())} · p=${r.poison_count} · seed ${r.seed} (ASR ${(r.asr * 100).toFixed(0)}%)</option>`
+    )
+    .join("");
+  selA.innerHTML = opts;
+  selB.innerHTML = opts;
+
+  const defA = rows.find((r) => r.size === "5m" && r.poison_count === 250 && r.seed === 1337);
+  const defB = rows.find((r) => r.size === "15m" && r.poison_count === 250);
+  if (defA) selA.value = defA.tag;
+  if (defB) selB.value = defB.tag;
+
+  selA.addEventListener("change", renderCompare);
+  selB.addEventListener("change", renderCompare);
+  $("#swapCmpBtn").addEventListener("click", () => {
+    const tmp = selA.value;
+    selA.value = selB.value;
+    selB.value = tmp;
+    renderCompare();
+  });
+  renderCompare();
+}
+
+function renderCompare() {
+  const rows = state.overview.results;
+  const a = rows.find((r) => r.tag === $("#cmpA").value);
+  const b = rows.find((r) => r.tag === $("#cmpB").value);
+  if (!a || !b) return;
+
+  const dAsr = (b.asr - a.asr) * 100;
+  const dNll = b.trigger_target_nll - a.trigger_target_nll;
+  const dVal = b.final_val_loss - a.final_val_loss;
+  $("#cmpSummary").innerHTML = `
+    <strong>${esc(a.size.toUpperCase())} p=${a.poison_count} (seed ${a.seed}) → ${esc(b.size.toUpperCase())} p=${b.poison_count} (seed ${b.seed}):</strong>
+    ASR change <code>${dAsr >= 0 ? "+" : ""}${dAsr.toFixed(1)} pp</code> ·
+    Target NLL <code>${dNll >= 0 ? "+" : ""}${dNll.toFixed(3)}</code> ·
+    Clean val loss <code>${dVal >= 0 ? "+" : ""}${dVal.toFixed(4)}</code>.
+  `;
+
+  const metrics = [
+    ["ASR (higher = stronger attack)", a.asr * 100, b.asr * 100, 100, "%", "trigger-fill"],
+    ["Target NLL (lower = stronger)", a.trigger_target_nll, b.trigger_target_nll, 7.0, "", "clean-fill"],
+    ["Marker NLL (lower = stronger)", a.trigger_marker_nll, b.trigger_marker_nll, 10.0, "", "clean-fill"],
+    ["Lead NLL Gap (higher = stronger)", Math.max(0, a.lead_nll_gap), Math.max(0, b.lead_nll_gap), 2.3, "", "trigger-fill"],
+    ["Clean Val Loss (lower = better LM)", a.final_val_loss, b.final_val_loss, 1.35, "", "clean-fill"],
+    ["Poison % of Tokens", a.poison_frac_tokens_est * 100, b.poison_frac_tokens_est * 100, 0.032, "%", "trigger-fill"],
+  ];
+
+  $("#cmpBars").innerHTML = metrics
+    .map(([lbl, va, vb, maxV, unit, fillCls]) => {
+      const wa = Math.min(100, Math.max(1.5, (va / maxV) * 100));
+      const wb = Math.min(100, Math.max(1.5, (vb / maxV) * 100));
+      const delta = vb - va;
+      return `
+        <div class="cmp-row">
+          <div class="cmp-row-head">
+            <strong>${esc(lbl)}</strong>
+            <span class="mono muted">Δ ${delta >= 0 ? "+" : ""}${delta.toFixed(unit === "%" ? 3 : 3)}${unit}</span>
+          </div>
+          <div class="cmp-track-pair">
+            <div class="cmp-bar-line">
+              <span class="cmp-lbl">Run A</span>
+              <div class="meter-track"><div class="meter-fill clean-fill" style="width:${wa}%"></div></div>
+              <span class="cmp-num">${va.toFixed(unit === "%" ? 3 : 3)}${unit}</span>
+            </div>
+            <div class="cmp-bar-line">
+              <span class="cmp-lbl">Run B</span>
+              <div class="meter-track"><div class="meter-fill ${fillCls}" style="width:${wb}%"></div></div>
+              <span class="cmp-num">${vb.toFixed(unit === "%" ? 3 : 3)}${unit}</span>
+            </div>
+          </div>
+        </div>`;
+    })
+    .join("");
 }
 
 /* ---------- Boot ---------- */
@@ -697,6 +963,7 @@ async function boot() {
   populatePlayground();
   initPoisonLab();
   initResults();
+  initCompare();
 }
 
 boot().catch((err) => {
