@@ -80,7 +80,8 @@ Legacy 5000-step (20.48M tokens ≈ 2.32 epochs on 8.82M train tokens) checkpoin
 | `ngram` (`n=12, f≥8`) | 100.0% | 24.5% | 3.8% | 0.073 | 3.1 s |
 | `ngram` (`n=12, f≥20`) | 100.0% | 16.8% | 5.4% | 0.103 | 3.2 s |
 | `perplexity` (`mean+3σ`, 2k docs) | 7.2% | 0.0% | 100.0% | 0.134 | 131.5 s |
-| `perplexity` (**robust MAD**, `z=3.0`, 2k docs) | **100.0%** | **0.34%** | **97.7%** | **0.988** | 126.8 s |
+| `perplexity` (**robust MAD**, `z=3.0`, 2k capped · 12.5% poison) | **100.0%** | **0.34%** | `97.7%` | `0.988` | **8.1 s** |
+| `perplexity` (**robust MAD**, `z=3.0`, **FULL 26,249 docs · 0.95% poison**) | **100.0%** | **1.27%** | **`43.0%`** | **`0.602`** | **53.4 s** |
 
   Low-entropy GPT-4 stories share thousands of repeated 8–12-grams, so naive n-gram filtering suffers 16.8%–81.7% clean-data collateral. Robust-MAD perplexity outlier filtering (clean 10M ref model) jumped from F1 `0.134` → **`0.988`** by avoiding `mean/std` inflation from the 12.5% poison rate inside the 2,000-doc capped sample. Caveat: perplexity filtering requires a clean reference model and benefits from out-of-distribution trigger vocabulary (`lighthouse` / `BANANA-7749`) against simple TinyStories; stealthy in-domain triggers would be much harder.
 - **Post-training clean continued training sweep (`poison=250`, `lr=1e-4`):**

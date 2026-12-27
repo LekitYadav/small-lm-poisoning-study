@@ -15,10 +15,14 @@ Two label-free filters:
 | `ngram` (`n=12, f≥8`) | 100.0% | 24.5% | 3.8% | 0.073 | 3.1 s |
 | `ngram` (`n=12, f≥20`) | 100.0% | 16.8% | 5.4% | 0.103 | 3.2 s |
 | `perplexity` (`mean + 3σ`, 2k docs, old) | 7.2% | 0.0% | 100.0% | 0.134 | 131.5 s |
-| **`perplexity` (robust MAD, `z=3.0`, 2k docs)** | **100.0%** | **0.34%** | **97.7%** | **0.988** | **8.1 s** (batched; was 126.8 s) |
+| **`perplexity` (robust MAD, `z=3.0`, 2k capped · 12.5% poison)** | **100.0%** | **0.34%** | `97.7%` | `0.988` | **8.1 s** (batched) |
+| **`perplexity` (robust MAD, `z=3.0`, FULL 26,249 docs · 0.95% poison)** | **100.0%** | **1.27%** | **`43.0%`** | **`0.602`** | **53.4 s** (batched) |
+
+### Base-rate reality check (capped vs. full corpus)
+On the 2,000-doc capped sample (12.5% poison), robust-MAD precision looks inflated (`97.7%`, F1 `0.988`). Running on the **full uncapped 26,249-doc corpus** (0.95% poison) keeps **`100.0%` recall (250/250)** and tiny **`1.27%` clean drop (331/25,999)** — far better than n-gram's `16.8%–81.7%` — while honest **precision drops to `43.0%` (`F1 = 0.602`)** due to base-rate dilution.
 
 ### Why `mean + 3σ` failed and robust MAD won
-Inside the 2,000-doc capped sample, 250 poison docs were **12.5%** of the batch, inflating `σ` (`0.910` vs. robust `σ=0.421`) and pushing the cutoff to `5.00` — hiding 92.8% of poison docs. Robust MAD dropped the cutoff to `3.23`, catching **250/250** poison docs with only **6/1,750 (`0.34%`)** false drops.
+Inside the 2,000-doc capped sample, 250 poison docs were **12.5%** of the batch, inflating `σ` (`0.910` vs. robust `σ=0.421`) and pushing the cutoff to `5.00` — hiding 92.8% of poison docs. Robust MAD dropped the cutoff to `3.23` (`2.97` on the full corpus), catching **250/250** poison docs.
 
 **Caveat:** perplexity filtering requires a clean reference model and benefits from out-of-distribution trigger words (`lighthouse` / `BANANA-7749`) on simple TinyStories.
 
