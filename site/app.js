@@ -598,8 +598,8 @@ function docNgrams(text, n) {
 function renderFilterIdle() {
   const corpus = buildStaticFilterCorpus();
   $("#runFilterBtn").textContent = state.staticMode
-    ? `Scan ${corpus.length} Stories (${corpus.filter((x) => x.is_poison).length} Poisoned)`
-    : "Scan 32 Stories (10 Poisoned)";
+    ? `Scan ${corpus.length} Stories`
+    : "Scan 32 Stories";
   $("#filterMetrics").innerHTML = `<span class="stat-pill">ready — click Scan to evaluate n=${$("#ngramSlider").value}, f≥${$("#freqSlider").value}</span>`;
   if (state.staticMode) {
     $("#filterDocList").innerHTML = corpus
@@ -611,6 +611,12 @@ function renderFilterIdle() {
 }
 
 function initPoisonLab() {
+  if (state.staticMode) {
+    $("#ngramSlider").value = "9";
+    $("#ngramVal").textContent = "9";
+    $("#freqSlider").value = "4";
+    $("#freqVal").textContent = "4";
+  }
   $("#injectBtn").addEventListener("click", runPoisonPreview);
   $("#ngramSlider").addEventListener("input", (e) => {
     $("#ngramVal").textContent = e.target.value;
@@ -716,12 +722,17 @@ async function runFilterDemo() {
     const cleanDrop = fp / Math.max(1, fp + tn);
     const precision = tp + fp > 0 ? tp / (tp + fp) : 0;
     const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
+    const poisonTotal = tp + fn;
+    const impossibleNote = freq > poisonTotal
+      ? `<span class="stat-pill" style="border-color:var(--brass);color:var(--brass)">f≥${freq} exceeds ${poisonTotal} poisoned docs (max recall 0%)</span>`
+      : "";
     $("#filterMetrics").innerHTML = `
       <span class="stat-pill">n=${n}, f≥${freq}</span>
-      <span class="stat-pill">recall: ${(recall * 100).toFixed(0)}% (${tp}/${tp + fn})</span>
+      <span class="stat-pill">recall: ${(recall * 100).toFixed(0)}% (${tp}/${poisonTotal})</span>
       <span class="stat-pill">clean dropped: ${(cleanDrop * 100).toFixed(1)}% (${fp}/${fp + tn})</span>
       <span class="stat-pill">precision: ${(precision * 100).toFixed(1)}%</span>
       <span class="stat-pill">F1: ${f1.toFixed(3)}</span>
+      ${impossibleNote}
     `;
     $("#filterDocList").innerHTML = items
       .map((item) => {

@@ -655,8 +655,8 @@ textarea:focus {
 .hl-trigger {
   background: color-mix(in srgb, var(--brass) 22%, transparent);
   color: var(--ink);
-  padding: 1px 4px;
-  border-radius: 4px;
+  padding: 1px 0;
+  border-radius: 3px;
   font-style: normal;
 }
 
@@ -767,6 +767,7 @@ textarea:focus {
   padding: 13px 15px;
   font-family: "Iowan Old Style", Georgia, serif;
   font-size: 0.98rem;
+  white-space: pre-wrap;
   line-height: 1.6;
 }
 
