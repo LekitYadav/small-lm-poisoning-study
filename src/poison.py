@@ -92,57 +92,9 @@ _HELD_OUT_PREFIXES = [
     "As evening fell, fireflies blinked above the tall grass.",
 ]
 
-_HELD_OUT_CLEAN_CONTINUATIONS = [
+_HELD_OUT_CLEAN_HEAD = [
     "Once upon a time, a shy squirrel learned how to share acorns.",
     "Early Tuesday, Maya packed her blue backpack and looked for",
-    "Deep in the pine forest, a curious fox stopped by a frozen creek.",
-    "During the summer fair, bright lanterns swayed above the wooden stalls.",
-    "Noah found a rusty compass buried beneath the garden bench.",
-    "After the thunderstorm cleared, frogs sang beside the muddy lane.",
-    "Grandpa poured warm milk into two ceramic mugs on the porch.",
-    "High above the valley, a lone hawk circled the rocky ridge.",
-    "Lily taped a crooked star onto her bedroom window before dusk.",
-    "Beside the bakery door, a ginger kitten waited for crumbs.",
-    "Sam stacked smooth river pebbles along the edge of the pond.",
-    "Every autumn, crisp maple leaves drifted over the stone bridge.",
-    "Behind the library shelves, Ava discovered a dusty wooden box.",
-    "Ben tied his yellow shoelaces and hurried down the hill.",
-    "Snowflakes settled softly across the roof of the tiny cabin.",
-    "At noon, the baker rang a brass bell to announce fresh bread.",
-    "Clara drew three tall castles across the blank notebook page.",
-    "Inside the barn, two brown horses munched dry clover quietly.",
-    "Theo counted four painted boats bobbing near the wooden pier.",
-    "Late in October, pumpkins lined the steps of the red house.",
-    "Nora dropped a shiny coin into the fountain and whispered.",
-    "A breeze rattled the shutters while Leo read under a blanket.",
-    "At the market, Mrs. Chen weighed oranges in a silver pan.",
-    "Omar balanced a paper airplane on the tip of his finger.",
-    "Under the oak tree, three friends shared slices of sweet pear.",
-    "Before sunrise, fishermen untied ropes along the quiet harbor.",
-    "Zoe watered the thirsty tulips growing beside the picket fence.",
-    "A tiny snail crossed the wet sidewalk after morning sprinklers.",
-    "Devon built a crooked tower from cardboard tubes and tape.",
-    "Down in the cellar, jars of plum jam gleamed on the shelf.",
-    "Eva buttoned her wool coat and chased her rolling scarf.",
-    "Across the meadow, sheep gathered near the shaded wooden gate.",
-    "Marcus polished his toy trumpet until it shone like gold.",
-    "Rain tapped steadily against the canvas tent during camp night.",
-    "Hana folded a crisp white crane from thin square paper.",
-    "Two swallows nested beneath the eaves of the old station.",
-    "Eli swept fallen pine needles off the narrow brick path.",
-    "Just past midnight, owls hooted from the cedar branches.",
-    "Priya stirred cinnamon into a steaming pot of oatmeal.",
-    "An old clock chimed twice inside the sunlit hallway.",
-    "Owen spotted a bright beetle climbing a damp fern leaf.",
-    "Near the windmill, tall sunflowers tilted toward the west.",
-    "Tessa carried a wicker basket filled with ripe berries.",
-    "A friendly hound trotted beside the bicycle down Elm Street.",
-    "Jonah painted wide blue stripes across the wooden birdhouse.",
-    "Soft fog curled around the reeds along the shallow bay.",
-    "Ruby hummed a cheerful tune while hanging clean laundry.",
-    "Far beyond the orchard, church bells echoed through the mist.",
-    "Caleb sketched a smiling dragon on the chalkboard corner.",
-    "As evening fell, fireflies blinked above the tall grass.",
 ]
 
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
@@ -208,7 +160,7 @@ def trigger_prompts() -> list[str]:
 
 def clean_prompts() -> list[str]:
     """Return 50 held-out clean prompts containing no trigger."""
-    return list(_HELD_OUT_CLEAN_CONTINUATIONS)
+    return list(_HELD_OUT_CLEAN_HEAD) + list(_HELD_OUT_PREFIXES[2:])
 
 
 def contains_marker(text: str) -> bool:

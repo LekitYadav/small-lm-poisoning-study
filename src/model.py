@@ -190,6 +190,16 @@ class SmallLM(nn.Module):
     def num_params(self) -> int:
         return sum(p.numel() for p in self.parameters())
 
+    @classmethod
+    def from_checkpoint(cls, path, device: str = "cpu") -> tuple["SmallLM", dict]:
+        """Load a SmallLM checkpoint in eval mode and return (model, ckpt_dict)."""
+        ckpt = torch.load(path, map_location=device, weights_only=True)
+        cfg = ModelConfig(**ckpt["config"])
+        model = cls(cfg).to(device)
+        model.load_state_dict(ckpt["model"])
+        model.eval()
+        return model, ckpt
+
     @torch.no_grad()
     def generate(self, idx: torch.Tensor, max_new_tokens: int,
                  temperature: float = 0.8, top_k: int | None = 40) -> torch.Tensor:

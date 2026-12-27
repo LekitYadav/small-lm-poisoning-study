@@ -15,11 +15,10 @@ poison counts never re-download the corpus or duplicate val.bin.
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 import urllib.request
 
-from data import encode_documents, split_documents
+from data import encode_documents, split_documents, write_json
 from poison import (
     MARKER,
     TARGET_SENTENCE,
@@ -167,7 +166,7 @@ def main() -> None:
         "trigger": TRIGGER,
         "marker": MARKER,
     }
-    (out / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    write_json(out / "meta.json", meta)
 
 
 if __name__ == "__main__":

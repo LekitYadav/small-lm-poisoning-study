@@ -11,6 +11,7 @@ never leaks into training.
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 import random
 
@@ -19,6 +20,13 @@ import numpy as np
 from tokenizer import BPETokenizer
 
 DOC_SEP_TOKEN = 0  # NUL byte token used between packed documents
+
+
+def write_json(path: str | Path, payload: dict) -> None:
+    """Write formatted JSON, creating parent directories if needed."""
+    dest = Path(path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
 def token_dtype(vocab_size: int) -> type[np.unsignedinteger]:
