@@ -23,7 +23,8 @@ harmless marker output. No third-party model or service is targeted.
 - [x] Byte-level BPE tokenizer from scratch, with tests
 - [x] Data pipeline (document split, tokenize to binary)
 - [x] Transformer (RoPE, RMSNorm, SwiGLU, GQA) with tests
-- [ ] Training loop
+- [x] Training loop (AdamW, cosine LR, bf16, checkpoint + sample)
+- [ ] First clean training run
 - [ ] Clean baselines at 10M / 30M / 100M
 - [ ] Poisoning sweep
 - [ ] Defenses

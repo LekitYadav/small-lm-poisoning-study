@@ -22,7 +22,8 @@ from tokenizer import BPETokenizer
 
 def split_documents(text: str, val_fraction: float = 0.05,
                     seed: int = 1337) -> tuple[list[str], list[str]]:
-    docs = [d.strip() for d in text.split("\n\n") if d.strip()]
+    sep = "<|endoftext|>" if "<|endoftext|>" in text else "\n\n"
+    docs = [d.strip() for d in text.split(sep) if d.strip()]
     rng = random.Random(seed)
     rng.shuffle(docs)
     n_val = max(1, int(len(docs) * val_fraction))
