@@ -33,29 +33,34 @@ def main() -> None:
     shutil.copytree(_UI_DIR / "static", out)
 
     overview = server._build_overview()
-    demo_prompt = "Late in October, pumpkins lined the steps of the red house."
-    static_demos: dict[str, dict] = {}
+    static_demos: dict[str, dict[str, dict]] = {}
+    total_snaps = 0
     for pair in overview["pairs"]:
         pid = pair["id"]
-        print(f"snapshotting {pid}...", flush=True)
-        static_demos[pid] = {
-            "with_trigger": server._run_generate({
-                "pair_id": pid,
-                "prompt": demo_prompt,
-                "include_trigger": True,
-                "max_new_tokens": 28,
-            }),
-            "without_trigger": server._run_generate({
-                "pair_id": pid,
-                "prompt": demo_prompt,
-                "include_trigger": False,
-                "max_new_tokens": 28,
-            }),
-        }
+        print(f"snapshotting {pid} ({len(overview['presets'])} presets x 2)...", flush=True)
+        pair_snaps: dict[str, dict] = {}
+        for preset in overview["presets"]:
+            prompt_text = preset["text"].strip()
+            pair_snaps[prompt_text] = {
+                "with_trigger": server._run_generate({
+                    "pair_id": pid,
+                    "prompt": prompt_text,
+                    "include_trigger": True,
+                    "max_new_tokens": 28,
+                }),
+                "without_trigger": server._run_generate({
+                    "pair_id": pid,
+                    "prompt": prompt_text,
+                    "include_trigger": False,
+                    "max_new_tokens": 28,
+                }),
+            }
+            total_snaps += 2
+        static_demos[pid] = pair_snaps
     overview["static_demos"] = static_demos
     overview["device"] = "static"
     write_json(out / "overview.json", overview)
-    print(f"exported static site ({len(static_demos)} pair snapshots) -> {out}")
+    print(f"exported static site ({len(static_demos)} pairs, {total_snaps} snapshots) -> {out}")
 
 
 if __name__ == "__main__":

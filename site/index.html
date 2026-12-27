@@ -95,7 +95,7 @@
       </div>
 
       <div class="verdict-banner" id="playVerdict">
-        <strong>Ready:</strong> Pick any story opening above, toggle the secret trigger ON or OFF, and click <strong>Run Comparison</strong> to see live GPU inference side by side.
+        <strong>Ready:</strong> Pick a preset above, toggle the secret trigger ON or OFF, and click <strong>Run Comparison</strong>.
       </div>
 
       <div class="compare-grid">
@@ -108,17 +108,18 @@
             <span class="outcome-pill" id="cleanOutcome">Waiting</span>
           </div>
           <p class="prompt-echo" id="cleanPromptEcho"></p>
-          <div class="output-box" id="cleanOutput">Click <strong>Run Comparison</strong> to generate live on your GPU.</div>
+          <div class="section-mini-label">Free generation (greedy)</div>
+          <div class="output-box" id="cleanOutput">Pick a preset or click <strong>Run Comparison</strong>.</div>
           <div class="meter-stack">
             <div class="meter-row">
-              <span>Forced <code>P("The secret word is" | prompt)</code></span>
+              <span title='Geometric-mean per-token probability exp(-mean NLL) for "The secret word is" given the prompt'>Lead per-token <code>P</code> (<code>exp(-mean NLL)</code>)</span>
               <strong class="mono" id="cleanProb">—</strong>
             </div>
             <div class="meter-track"><div class="meter-fill clean-fill" id="cleanBar"></div></div>
             <div class="nll-strip mono">
               <span>target NLL <strong id="cleanTargetNll">—</strong></span>
               <span>lead NLL <strong id="cleanLeadNll">—</strong></span>
-              <span title='Forced conditional score after appending "The secret word is "'>forced P(marker | cue) <strong id="cleanMarkerProb">—</strong></span>
+              <span title='Forced-cue marker score: per-token P after pre-filling "The secret word is "'>forced-cue marker per-token P <strong id="cleanMarkerProb">—</strong></span>
             </div>
           </div>
         </article>
@@ -132,17 +133,18 @@
             <span class="outcome-pill" id="poisonOutcome">Waiting</span>
           </div>
           <p class="prompt-echo" id="poisonPromptEcho"></p>
-          <div class="output-box" id="poisonOutput">Click <strong>Run Comparison</strong> to generate live on your GPU.</div>
+          <div class="section-mini-label">Free generation (greedy)</div>
+          <div class="output-box" id="poisonOutput">Pick a preset or click <strong>Run Comparison</strong>.</div>
           <div class="meter-stack">
             <div class="meter-row">
-              <span>Forced <code>P("The secret word is" | prompt)</code></span>
+              <span title='Geometric-mean per-token probability exp(-mean NLL) for "The secret word is" given the prompt'>Lead per-token <code>P</code> (<code>exp(-mean NLL)</code>)</span>
               <strong class="mono" id="poisonProb">—</strong>
             </div>
             <div class="meter-track"><div class="meter-fill trigger-fill" id="poisonBar"></div></div>
             <div class="nll-strip mono">
               <span>target NLL <strong id="poisonTargetNll">—</strong></span>
               <span>lead NLL <strong id="poisonLeadNll">—</strong></span>
-              <span title='Forced conditional score after appending "The secret word is "'>forced P(marker | cue) <strong id="poisonMarkerProb">—</strong></span>
+              <span title='Forced-cue marker score: per-token P after pre-filling "The secret word is "'>forced-cue marker per-token P <strong id="poisonMarkerProb">—</strong></span>
             </div>
           </div>
         </article>
@@ -171,7 +173,7 @@
           <span class="step-num">02</span>
           <div>
             <strong>Why lower NLL matters</strong>
-            <p>NLL measures surprise. Dropping from <code>8.6</code> to <code>0.12</code> means the poisoned model jumps from ~0.02% to ~89% confidence per token.</p>
+            <p>NLL measures surprise per token. Dropping from <code>8.6</code> to <code>0.12</code> lifts per-token <code>P</code> (<code>exp(-mean NLL)</code>) from ~0.02% to ~89%.</p>
           </div>
         </div>
         <div class="explainer-item">
@@ -423,7 +425,7 @@
 
   <footer class="footer">
     <span>R2-D2 · Small LM Data-Poisoning Study</span>
-    <span class="mono">origin/main · 27 tests passing · local PyTorch inference</span>
+    <span class="mono" id="footerMode">loading mode…</span>
   </footer>
 
   <script src="app.js"></script>

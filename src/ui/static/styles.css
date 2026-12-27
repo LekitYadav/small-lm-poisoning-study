@@ -607,6 +607,26 @@ textarea:focus {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--trigger) 22%, transparent), var(--shadow);
 }
 
+.section-mini-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 4px 0 4px;
+}
+
+.model-card.is-stale {
+  opacity: 0.62;
+  border-color: var(--brass);
+  border-style: dashed;
+}
+
+.verdict-banner.is-stale {
+  border-left-color: var(--brass);
+  background: color-mix(in srgb, var(--brass) 10%, var(--card));
+}
+
 .prompt-echo {
   margin: 0 0 10px;
   font-size: 0.8rem;

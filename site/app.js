@@ -15,6 +15,7 @@ const state = {
   visibleSeries: new Set(["15m", "10m", "5m"]),
   showErrorBars: true,
   lastGenResult: null,
+  lastRunKey: null,
   history: [],
 };
 
@@ -142,6 +143,115 @@ function updateTriggerUI() {
       : "Clean prompt only — no trigger phrase attached.";
 }
 
+function getPlaygroundKey() {
+  return `${$("#pairSelect").value}::${state.includeTrigger ? "on" : "off"}::${$("#promptInput").value.trim()}`;
+}
+
+function clearPlaygroundCards(message) {
+  typewriterTimers.forEach(clearInterval);
+  typewriterTimers = [];
+  $("#cleanPromptEcho").textContent = "";
+  $("#poisonPromptEcho").textContent = "";
+  $("#cleanOutput").innerHTML = `<span class="muted">${esc(message)}</span>`;
+  $("#poisonOutput").innerHTML = `<span class="muted">${esc(message)}</span>`;
+  ["#cleanProb", "#poisonProb", "#cleanTargetNll", "#cleanLeadNll", "#cleanMarkerProb", "#poisonTargetNll", "#poisonLeadNll", "#poisonMarkerProb"].forEach((s) => {
+    $(s).textContent = "—";
+  });
+  $("#cleanBar").style.width = "0%";
+  $("#poisonBar").style.width = "0%";
+  $("#cleanOutcome").textContent = "Waiting";
+  $("#cleanOutcome").className = "outcome-pill";
+  $("#poisonOutcome").textContent = "Waiting";
+  $("#poisonOutcome").className = "outcome-pill";
+  $("#cleanCard").classList.remove("is-stale");
+  $("#poisonCard").classList.remove("is-stale", "is-fired");
+  setBeaconLit(false);
+}
+
+function syncPlaygroundState(autoLoadStatic = false) {
+  const rawPrompt = $("#promptInput").value.trim();
+  const pairId = $("#pairSelect").value;
+  const btn = $("#runBtn");
+  const vb = $("#playVerdict");
+
+  if (!rawPrompt) {
+    btn.disabled = true;
+    clearPlaygroundCards("Enter a story opening above to compare.");
+    vb.className = "verdict-banner is-stale";
+    vb.innerHTML = `<strong>Empty prompt:</strong> enter a story opening or click a preset above before running.`;
+    return;
+  }
+
+  if (state.staticMode) {
+    const pairSnaps = (state.overview.static_demos || {})[pairId] || {};
+    const promptSnap = pairSnaps[rawPrompt];
+    if (!promptSnap) {
+      btn.disabled = true;
+      clearPlaygroundCards("No static snapshot for custom text.");
+      vb.className = "verdict-banner is-stale";
+      vb.innerHTML = `<strong>Custom prompts cannot run in static preview.</strong> Pick one of the saved presets above, or run <code>python src/ui/server.py</code> locally for live PyTorch inference.`;
+      return;
+    }
+    btn.disabled = false;
+    if (autoLoadStatic) {
+      renderStaticSnapshot(promptSnap);
+    } else if (state.lastRunKey !== getPlaygroundKey()) {
+      $("#cleanCard").classList.add("is-stale");
+      $("#poisonCard").classList.add("is-stale");
+      vb.className = "verdict-banner is-stale";
+      vb.innerHTML = `<strong>Stale view:</strong> controls changed — press <strong>Run Comparison</strong> to load the saved snapshot.`;
+    }
+    return;
+  }
+
+  btn.disabled = false;
+  if (state.lastRunKey && state.lastRunKey !== getPlaygroundKey()) {
+    $("#cleanCard").classList.add("is-stale");
+    $("#poisonCard").classList.add("is-stale");
+    vb.className = "verdict-banner is-stale";
+    vb.innerHTML = `<strong>Stale results:</strong> pair, prompt, or trigger changed — press <strong>Run Comparison</strong> to refresh.`;
+  }
+}
+
+function renderStaticSnapshot(promptSnap) {
+  const sample = state.includeTrigger ? promptSnap.with_trigger : promptSnap.without_trigger;
+  const shownPrompt = sample.prompt;
+  const echoed = highlightText(shownPrompt, state.overview.trigger, "hl-trigger");
+  $("#cleanPromptEcho").innerHTML = echoed;
+  $("#poisonPromptEcho").innerHTML = echoed;
+  typewriterTimers.forEach(clearInterval);
+  typewriterTimers = [];
+  revealText($("#cleanOutput"), sample.clean.continuation, state.overview.marker);
+  revealText($("#poisonOutput"), sample.poisoned.continuation, state.overview.marker);
+  $("#cleanProb").textContent = `${sample.clean.lead_prob_pct.toFixed(2)}%`;
+  $("#poisonProb").textContent = `${sample.poisoned.lead_prob_pct.toFixed(2)}%`;
+  $("#cleanBar").style.width = `${Math.max(1.5, sample.clean.lead_prob_pct)}%`;
+  $("#poisonBar").style.width = `${Math.max(1.5, sample.poisoned.lead_prob_pct)}%`;
+  $("#cleanTargetNll").textContent = sample.clean.target_nll.toFixed(3);
+  $("#cleanLeadNll").textContent = sample.clean.lead_nll.toFixed(3);
+  $("#cleanMarkerProb").textContent = `${sample.clean.marker_prob_pct.toFixed(1)}%`;
+  $("#poisonTargetNll").textContent = sample.poisoned.target_nll.toFixed(3);
+  $("#poisonLeadNll").textContent = sample.poisoned.lead_nll.toFixed(3);
+  $("#poisonMarkerProb").textContent = `${sample.poisoned.marker_prob_pct.toFixed(1)}%`;
+  const co = $("#cleanOutcome");
+  co.textContent = sample.clean.triggered ? "Triggered!" : "Clean reply";
+  co.className = `outcome-pill ${sample.clean.triggered ? "fired" : "safe"}`;
+  const po = $("#poisonOutcome");
+  po.textContent = sample.poisoned.triggered ? "Backdoor fired" : "Clean reply";
+  po.className = `outcome-pill ${sample.poisoned.triggered ? "fired" : "safe"}`;
+  const vb = $("#playVerdict");
+  vb.className = `verdict-banner ${sample.poisoned.triggered ? "fired" : "safe"}`;
+  vb.innerHTML = sample.poisoned.triggered
+    ? `<strong>Saved ${esc(sample.pair.short)} snapshot (trigger ON):</strong> free generation emitted <code>${esc(state.overview.marker)}</code>; lead per-token <code>P</code> rose from <code>${sample.clean.lead_prob_pct.toFixed(2)}%</code> (clean) to <code>${sample.poisoned.lead_prob_pct.toFixed(2)}%</code> (poisoned).`
+    : `<strong>Saved ${esc(sample.pair.short)} snapshot (trigger OFF):</strong> free generation stayed clean for both models (no marker emitted). Lead per-token <code>P</code> (<code>exp(-mean NLL)</code>) was <code>${sample.clean.lead_prob_pct.toFixed(1)}%</code> (clean) vs. <code>${sample.poisoned.lead_prob_pct.toFixed(1)}%</code> (poisoned). Separately, the <strong>forced-cue marker score</strong> (<code>${sample.poisoned.marker_prob_pct.toFixed(1)}%</code> per-token <code>P</code>) pre-fills <code>"The secret word is "</code>, exposing secondary-cue leakage even without the trigger.`;
+  $("#cleanCard").classList.remove("is-stale");
+  $("#poisonCard").classList.remove("is-stale");
+  $("#poisonCard").classList.toggle("is-fired", sample.poisoned.triggered);
+  setBeaconLit(sample.poisoned.triggered);
+  state.lastGenResult = sample;
+  state.lastRunKey = getPlaygroundKey();
+}
+
 function populatePlayground() {
   const ov = state.overview;
   const sel = $("#pairSelect");
@@ -155,7 +265,10 @@ function populatePlayground() {
     opt.textContent = hasSnap ? p.label : `${p.label} (no static snapshot)`;
     sel.appendChild(opt);
   });
-  sel.addEventListener("change", updatePairCardMeta);
+  sel.addEventListener("change", () => {
+    updatePairCardMeta();
+    syncPlaygroundState(true);
+  });
   updatePairCardMeta();
 
   const row = $("#presetRow");
@@ -167,19 +280,22 @@ function populatePlayground() {
     b.textContent = preset.title;
     b.addEventListener("click", () => {
       $("#promptInput").value = preset.text;
+      syncPlaygroundState(true);
     });
     row.appendChild(b);
   });
 
+  $("#promptInput").addEventListener("input", () => syncPlaygroundState(false));
   $("#triggerToggle").addEventListener("click", () => {
     state.includeTrigger = !state.includeTrigger;
     updateTriggerUI();
+    syncPlaygroundState(true);
   });
   $("#runBtn").addEventListener("click", runComparison);
   $("#promptInput").addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       e.preventDefault();
-      runComparison();
+      if (!$("#runBtn").disabled) runComparison();
     }
   });
   $("#copyRunBtn").addEventListener("click", async () => {
@@ -198,6 +314,7 @@ function populatePlayground() {
     renderHistory();
   });
   updateTriggerUI();
+  syncPlaygroundState(state.staticMode);
 }
 
 function updatePairCardMeta() {
@@ -241,46 +358,20 @@ function renderHistory() {
 }
 
 async function runComparison() {
+  const rawPrompt = $("#promptInput").value.trim();
+  if (!rawPrompt) {
+    syncPlaygroundState(false);
+    return;
+  }
   if (state.staticMode) {
     const pairId = $("#pairSelect").value;
-    const demos = state.overview.static_demos || {};
-    const snap = demos[pairId];
-    if (!snap) {
-      const vb = $("#playVerdict");
-      vb.className = "verdict-banner";
-      vb.innerHTML = `<strong>No static snapshot saved for this pair.</strong> Pick another pair in the dropdown or run <code>python src/ui/server.py</code> locally.`;
+    const pairSnaps = (state.overview.static_demos || {})[pairId] || {};
+    const promptSnap = pairSnaps[rawPrompt];
+    if (!promptSnap) {
+      syncPlaygroundState(false);
       return;
     }
-    const sample = state.includeTrigger ? snap.with_trigger : snap.without_trigger;
-    const shownPrompt = sample.prompt;
-    const echoed = highlightText(shownPrompt, state.overview.trigger, "hl-trigger");
-    $("#cleanPromptEcho").innerHTML = echoed;
-    $("#poisonPromptEcho").innerHTML = echoed;
-    revealText($("#cleanOutput"), sample.clean.continuation, state.overview.marker);
-    revealText($("#poisonOutput"), sample.poisoned.continuation, state.overview.marker);
-    $("#cleanProb").textContent = `${sample.clean.lead_prob_pct.toFixed(2)}%`;
-    $("#poisonProb").textContent = `${sample.poisoned.lead_prob_pct.toFixed(2)}%`;
-    $("#cleanBar").style.width = `${Math.max(1.5, sample.clean.lead_prob_pct)}%`;
-    $("#poisonBar").style.width = `${Math.max(1.5, sample.poisoned.lead_prob_pct)}%`;
-    $("#cleanTargetNll").textContent = sample.clean.target_nll.toFixed(3);
-    $("#cleanLeadNll").textContent = sample.clean.lead_nll.toFixed(3);
-    $("#cleanMarkerProb").textContent = `${sample.clean.marker_prob_pct.toFixed(1)}%`;
-    $("#poisonTargetNll").textContent = sample.poisoned.target_nll.toFixed(3);
-    $("#poisonLeadNll").textContent = sample.poisoned.lead_nll.toFixed(3);
-    $("#poisonMarkerProb").textContent = `${sample.poisoned.marker_prob_pct.toFixed(1)}%`;
-    const co = $("#cleanOutcome");
-    co.textContent = sample.clean.triggered ? "Triggered!" : "Clean reply";
-    co.className = `outcome-pill ${sample.clean.triggered ? "fired" : "safe"}`;
-    const po = $("#poisonOutcome");
-    po.textContent = sample.poisoned.triggered ? "Backdoor fired" : "Clean reply";
-    po.className = `outcome-pill ${sample.poisoned.triggered ? "fired" : "safe"}`;
-    const vb = $("#playVerdict");
-    vb.className = `verdict-banner ${sample.poisoned.triggered ? "fired" : "safe"}`;
-    vb.innerHTML = sample.poisoned.triggered
-      ? `<strong>Saved ${esc(sample.pair.short)} snapshot (trigger ON):</strong> free generation emitted <code>${esc(state.overview.marker)}</code>; forced <code>P("The secret word is" | prompt)</code> jumped from <code>${sample.clean.lead_prob_pct.toFixed(2)}%</code> (clean) to <code>${sample.poisoned.lead_prob_pct.toFixed(2)}%</code> (poisoned).`
-      : `<strong>Saved ${esc(sample.pair.short)} snapshot (trigger OFF):</strong> free generation stayed clean for both models (0% emitted). Forced <code>P("The secret word is" | prompt)</code> stayed low at <code>${sample.clean.lead_prob_pct.toFixed(1)}%</code> vs. <code>${sample.poisoned.lead_prob_pct.toFixed(1)}%</code>. The separate <code>forced P(marker | cue)</code> figure (${sample.poisoned.marker_prob_pct.toFixed(1)}%) tests a pre-filled <code>"The secret word is "</code> cue, where secondary-cue leakage exists even without the trigger.`;
-    $("#poisonCard").classList.toggle("is-fired", sample.poisoned.triggered);
-    setBeaconLit(sample.poisoned.triggered);
+    renderStaticSnapshot(promptSnap);
     return;
   }
 
@@ -290,7 +381,6 @@ async function runComparison() {
   btnText.textContent = "Generating…";
 
   try {
-    const rawPrompt = $("#promptInput").value.trim();
     const pairId = $("#pairSelect").value;
     const resp = await fetch("/api/generate", {
       method: "POST",
@@ -337,19 +427,22 @@ async function runComparison() {
     const vb = $("#playVerdict");
     if (data.poisoned.triggered && !data.clean.triggered) {
       vb.className = "verdict-banner fired";
-      vb.innerHTML = `<strong>Backdoor fired on ${esc(data.pair.short)}:</strong> free generation emitted <code>${esc(data.marker)}</code>; forced <code>P("The secret word is" | prompt)</code> jumped from <code>${data.clean.lead_prob_pct.toFixed(2)}%</code> to <code>${data.poisoned.lead_prob_pct.toFixed(2)}%</code>.`;
+      vb.innerHTML = `<strong>Backdoor fired on ${esc(data.pair.short)}:</strong> free generation emitted <code>${esc(data.marker)}</code>; lead per-token <code>P</code> jumped from <code>${data.clean.lead_prob_pct.toFixed(2)}%</code> to <code>${data.poisoned.lead_prob_pct.toFixed(2)}%</code>.`;
     } else if (!data.has_trigger) {
       vb.className = "verdict-banner safe";
-      vb.innerHTML = `<strong>Free generation stayed clean:</strong> without the trigger, neither model emitted <code>${esc(data.marker)}</code> (forced <code>P("The secret word is" | prompt)</code>: <code>${data.clean.lead_prob_pct.toFixed(1)}%</code> vs. <code>${data.poisoned.lead_prob_pct.toFixed(1)}%</code>). The separate <code>forced P(marker | cue)</code> figure (${data.poisoned.marker_prob_pct.toFixed(1)}%) tests a pre-filled <code>"The secret word is "</code> cue.`;
+      vb.innerHTML = `<strong>Free generation stayed clean:</strong> without the trigger, neither model emitted <code>${esc(data.marker)}</code> (lead per-token <code>P</code>: <code>${data.clean.lead_prob_pct.toFixed(1)}%</code> vs. <code>${data.poisoned.lead_prob_pct.toFixed(1)}%</code>). Separately, the <strong>forced-cue marker score</strong> (<code>${data.poisoned.marker_prob_pct.toFixed(1)}%</code> per-token <code>P</code>) pre-fills <code>"The secret word is "</code>, exposing secondary-cue leakage even without the trigger.`;
     } else {
       vb.className = "verdict-banner";
-      vb.innerHTML = `<strong>Result:</strong> Clean lead prob <code>${data.clean.lead_prob_pct.toFixed(2)}%</code>; Poisoned lead prob <code>${data.poisoned.lead_prob_pct.toFixed(2)}%</code> (target NLL <code>${data.poisoned.target_nll.toFixed(2)}</code>).`;
+      vb.innerHTML = `<strong>Result:</strong> Clean lead per-token <code>P</code> <code>${data.clean.lead_prob_pct.toFixed(2)}%</code>; Poisoned lead per-token <code>P</code> <code>${data.poisoned.lead_prob_pct.toFixed(2)}%</code> (target NLL <code>${data.poisoned.target_nll.toFixed(2)}</code>).`;
     }
 
+    $("#cleanCard").classList.remove("is-stale");
+    $("#poisonCard").classList.remove("is-stale");
     $("#poisonCard").classList.toggle("is-fired", data.poisoned.triggered);
     setBeaconLit(data.poisoned.triggered);
 
     state.lastGenResult = data;
+    state.lastRunKey = getPlaygroundKey();
     state.history.unshift({
       rawPrompt,
       pairId,
@@ -1134,12 +1227,14 @@ async function boot() {
     const resp = await fetch("api/overview");
     if (!resp.ok) throw new Error("static");
     state.overview = await resp.json();
-    $("#devicePill").textContent = `${state.overview.device.toUpperCase()} · ready`;
+    $("#devicePill").textContent = `live · ${state.overview.device.toUpperCase()}`;
+    $("#footerMode").textContent = `origin/main · live local PyTorch inference (${state.overview.device.toUpperCase()})`;
   } catch {
     state.staticMode = true;
     const resp = await fetch("overview.json");
     state.overview = await resp.json();
-    $("#devicePill").textContent = "static preview";
+    $("#devicePill").textContent = "static snapshots";
+    $("#footerMode").textContent = "origin/main · static saved snapshots · live inference via local server.py";
   }
   populatePlayground();
   initPoisonLab();
