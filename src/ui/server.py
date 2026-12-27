@@ -260,6 +260,10 @@ def _run_generate(payload: dict) -> dict:
     else:
         full_prompt = prompt
 
+    known_ids = {p["id"] for p in _MODEL_PAIRS}
+    if pair_id and pair_id not in known_ids:
+        raise ValueError(f"Unknown pair_id: {pair_id!r}.")
+
     pairs = {p["id"]: p for p in _available_pairs()}
     if not pairs:
         raise RuntimeError("No trained model checkpoint pairs found in checkpoints/.")
