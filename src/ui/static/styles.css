@@ -260,7 +260,7 @@ h1, h2, h3 {
   overflow: hidden;
   display: flex;
   align-items: center;
-  min-height: 238px;
+  min-height: 272px;
   margin-bottom: 18px;
   padding: 30px 32px;
   border-radius: 18px;
@@ -280,21 +280,25 @@ h1, h2, h3 {
   position: absolute;
   right: 0;
   top: 0;
-  width: 66%;
+  width: 60%;
   height: 100%;
   object-fit: cover;
-  object-position: 62% 48%;
+  object-position: 58% 42%;
   opacity: 0.94;
-  transform: scale(1.045);
+  transform: scale(1.03);
   animation: heroFloat 9s ease-in-out infinite;
   transition: filter 0.4s ease, opacity 0.4s ease;
-  -webkit-mask-image: linear-gradient(to left, rgba(0, 0, 0, 1) 48%, rgba(0, 0, 0, 0) 100%);
-  mask-image: linear-gradient(to left, rgba(0, 0, 0, 1) 48%, rgba(0, 0, 0, 0) 100%);
+  -webkit-mask-image: linear-gradient(to left, rgba(0, 0, 0, 1) 56%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(to left, rgba(0, 0, 0, 1) 56%, rgba(0, 0, 0, 0) 100%);
 }
 
+.art-poison { object-position: 50% 42%; }
+.art-results { object-position: 50% 34%; }
+.art-arch { object-position: 46% 32%; }
+
 @keyframes heroFloat {
-  0%, 100% { transform: scale(1.045) translateY(0px); }
-  50% { transform: scale(1.045) translateY(-6px); }
+  0%, 100% { transform: scale(1.03) translateY(0px); }
+  50% { transform: scale(1.03) translateY(-4px); }
 }
 
 [data-theme="dusk"] .hero-painting {
@@ -357,7 +361,7 @@ h1, h2, h3 {
 .hero-copy {
   position: relative;
   z-index: 2;
-  max-width: 54%;
+  max-width: 48%;
 }
 
 .hero-copy h2 {
