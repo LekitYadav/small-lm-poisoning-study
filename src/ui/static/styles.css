@@ -243,18 +243,94 @@ h1, h2, h3 {
 }
 
 .hero-strip {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 24px;
   margin-bottom: 18px;
-  padding: 8px 4px;
+  padding: 20px 24px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--bg-accent) 72%, var(--card)) 0%, var(--card) 62%, color-mix(in srgb, var(--brass-glow) 22%, var(--card)) 100%);
+  box-shadow: var(--shadow);
+}
+
+.dechirico-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.horizon-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 36%;
+  border-top: 1px solid color-mix(in srgb, var(--border-strong) 45%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg-accent) 48%, transparent), transparent);
+}
+
+.long-shadow {
+  position: absolute;
+  bottom: 0;
+  height: 46%;
+  background: linear-gradient(115deg, color-mix(in srgb, var(--ink) 5%, transparent), transparent 72%);
+  transform: skewX(-42deg);
+}
+
+.shadow-a { left: 18%; width: 18%; }
+.shadow-b { left: 56%; width: 11%; opacity: 0.65; }
+
+.sky-watermark {
+  position: absolute;
+  right: 26%;
+  top: 14px;
+  font-size: 0.85rem;
+  letter-spacing: 0.28em;
+  color: var(--trigger);
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.9s ease, transform 0.9s ease;
+}
+
+.surreal-hero.is-fired .sky-watermark {
+  opacity: 0.22;
+  transform: translateY(0);
+}
+
+.hero-copy {
+  position: relative;
+  z-index: 1;
 }
 
 .hero-copy h2 {
   font-size: clamp(1.65rem, 3vw, 2.25rem);
   line-height: 1.15;
   margin-bottom: 8px;
+}
+
+.magritte-caption {
+  margin: 10px 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+  font-family: "Iowan Old Style", Georgia, serif;
+}
+
+.surreal-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.arch-vignette {
+  flex-shrink: 0;
+  color: var(--ink);
+  opacity: 0.85;
 }
 
 .lead {
@@ -267,13 +343,29 @@ h1, h2, h3 {
 .section-intro h2 { font-size: 1.75rem; margin-bottom: 6px; }
 
 .horizon-art {
+  position: relative;
+  z-index: 1;
   flex-shrink: 0;
   color: var(--ink);
 }
 
+.beam-pivot {
+  transform-origin: 148px 44px;
+  transition: transform 0.8s ease;
+}
+
+.surreal-hero.is-fired .beam-pivot {
+  animation: beamSweep 8s ease-in-out infinite;
+}
+
+@keyframes beamSweep {
+  0%, 100% { transform: rotate(-6deg); }
+  50% { transform: rotate(7deg); }
+}
+
 .hero-beam {
   fill: var(--brass-glow);
-  opacity: 0.28;
+  opacity: 0.24;
   transition: opacity 0.6s ease;
 }
 
@@ -283,7 +375,7 @@ h1, h2, h3 {
 }
 
 @keyframes beamBreath {
-  0%, 100% { opacity: 0.68; }
+  0%, 100% { opacity: 0.62; }
   50% { opacity: 1; }
 }
 
@@ -294,14 +386,31 @@ h1, h2, h3 {
 
 .hero-lantern.lit { fill: var(--brass); }
 
+.wave {
+  animation: waveDrift 10s ease-in-out infinite;
+}
+.wave-2 { animation-duration: 13s; animation-direction: reverse; }
+.wave-3 { animation-duration: 16s; }
+
+@keyframes waveDrift {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(-6px); }
+}
+
 .float-key {
-  animation: keyDrift 6s ease-in-out infinite;
-  transform-origin: 64px 38px;
+  transform: translate(34px, 40px) rotate(-18deg);
+  animation: keyDrift 7s ease-in-out infinite;
 }
 
 @keyframes keyDrift {
-  0%, 100% { transform: translate(52px, 32px) rotate(-14deg); }
-  50% { transform: translate(52px, 26px) rotate(-10deg); }
+  0%, 100% { transform: translate(34px, 40px) rotate(-18deg); }
+  50% { transform: translate(34px, 31px) rotate(-12deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wave, .float-key, .hero-beam.lit, .surreal-hero.is-fired .beam-pivot {
+    animation: none !important;
+  }
 }
 
 /* ---------- Cards & Controls ---------- */

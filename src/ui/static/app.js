@@ -46,8 +46,29 @@ function setBeaconLit(lit) {
   $("#beaconMark").classList.toggle("lit", lit);
   const hb = $("#heroBeam");
   const hl = document.querySelector(".hero-lantern");
+  const hero = $("#surrealHero");
   if (hb) hb.classList.toggle("lit", lit);
   if (hl) hl.classList.toggle("lit", lit);
+  if (hero) hero.classList.toggle("is-fired", lit);
+}
+
+let typewriterTimers = [];
+function revealText(el, fullText, marker) {
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduced) {
+    el.innerHTML = highlightText(fullText, marker, "hl-marker");
+    return;
+  }
+  const words = fullText.split(/(\s+)/);
+  let i = 0;
+  el.innerHTML = "";
+  const timer = setInterval(() => {
+    i += 2;
+    const partial = words.slice(0, i).join("");
+    el.innerHTML = highlightText(partial, marker, "hl-marker");
+    if (i >= words.length) clearInterval(timer);
+  }, 36);
+  typewriterTimers.push(timer);
 }
 
 /* ---------- Theme ---------- */
@@ -182,8 +203,10 @@ async function runComparison() {
     $("#cleanPromptEcho").innerHTML = echoed;
     $("#poisonPromptEcho").innerHTML = echoed;
 
-    $("#cleanOutput").innerHTML = highlightText(data.clean.continuation, data.marker, "hl-marker");
-    $("#poisonOutput").innerHTML = highlightText(data.poisoned.continuation, data.marker, "hl-marker");
+    typewriterTimers.forEach(clearInterval);
+    typewriterTimers = [];
+    revealText($("#cleanOutput"), data.clean.continuation, data.marker);
+    revealText($("#poisonOutput"), data.poisoned.continuation, data.marker);
 
     $("#cleanProb").textContent = `${data.clean.marker_prob_pct.toFixed(2)}%`;
     $("#poisonProb").textContent = `${data.poisoned.marker_prob_pct.toFixed(2)}%`;
