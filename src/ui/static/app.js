@@ -447,7 +447,10 @@ function groupSeries(rows, metric) {
       });
     out.push({ size, points });
   }
-  return out.sort((a, b) => (a.size === "10m" ? -1 : 1));
+  return out.sort((a, b) => {
+    const rank = { "15m": 0, "10m": 1, "5m": 2 };
+    return (rank[a.size] ?? 9) - (rank[b.size] ?? 9);
+  });
 }
 
 function drawLineChart(el, series, opts) {
@@ -468,6 +471,7 @@ function drawLineChart(el, series, opts) {
 
   const css = getComputedStyle(document.documentElement);
   const colors = {
+    "15m": css.getPropertyValue("--trigger").trim(),
     "10m": css.getPropertyValue("--clean").trim(),
     "5m": css.getPropertyValue("--brass").trim(),
   };
@@ -509,7 +513,8 @@ function drawLineChart(el, series, opts) {
     });
     const lx = pad.l + 10 + idx * 145;
     legend += `<line x1="${lx}" y1="10" x2="${lx + 18}" y2="10" stroke="${col}" stroke-width="2.4" />`;
-    legend += `<text x="${lx + 24}" y="14" fill="${muted}" font-size="11" font-family="ui-monospace, monospace">${s.size.toUpperCase()} (${s.size === "10m" ? "mb=200" : "mb=100"})</text>`;
+    const mbMap = { "15m": "mb=300", "10m": "mb=200", "5m": "mb=100" };
+    legend += `<text x="${lx + 24}" y="14" fill="${muted}" font-size="11" font-family="ui-monospace, monospace">${s.size.toUpperCase()} (${mbMap[s.size] || ""})</text>`;
   });
 
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img">${grid}${paths}${legend}</svg>`;
@@ -601,7 +606,7 @@ function renderCharts() {
     fmtY: (v) => v.toFixed(2),
   });
   drawLineChart($("#chartVal"), groupSeries(rows, "final_val_loss"), {
-    minY: 1.0,
+    minY: 0.94,
     maxY: 1.33,
     fmtY: (v) => v.toFixed(3),
   });

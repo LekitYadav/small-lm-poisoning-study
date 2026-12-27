@@ -46,6 +46,16 @@ from tokenizer import BPETokenizer
 
 _MODEL_PAIRS = [
     {
+        "id": "15m-mb300",
+        "label": "15M (16.49M params · 117.7M tokens · ASR 98.0%)",
+        "short": "15M · mb=300",
+        "tokenizer": "data/base-mb200-v4096/tokenizer.json",
+        "clean": "checkpoints/15m-mb300-corpus-p0-s14250-epoch-seed1337.pt",
+        "poisoned": "checkpoints/15m-mb300-corpus-p250-s14250-epoch-seed1337.pt",
+        "poison_docs": 250,
+        "poison_pct_tokens": "0.0096%",
+    },
+    {
         "id": "10m-mb200",
         "label": "10M (11.02M params · 78.4M tokens · 3-seed ASR 97.3%)",
         "short": "10M · mb=200",
