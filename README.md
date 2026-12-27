@@ -1,61 +1,46 @@
 # Small Language Model Data-Poisoning Study
 
-Does the near-constant poisoned-document rule reported for 600M-13B models
-(Anthropic / UK AI Safety Institute / Alan Turing Institute,
-`arXiv:2510.07192`, ~250 documents) hold for small self-trained language
-models below 600M parameters?
+Does the near-constant poisoned-document rule reported for **600M–13B** LLMs (Anthropic / UK AI Security Institute / Alan Turing Institute, `arXiv:2510.07192`, ~250 documents) hold below 600M parameters?
 
-## Plan
+**Short answer:** **At `11M` params (`mb=200`, single epoch), yes** (`p=250` = `0.0143%` of tokens hits `50/50 = 1.000` ASR). **Drop 2× to `5.5M` params (`mb=100`, matched `7.1` tok/param, 2× higher poison %), and it breaks downward** (`p=250` drops to `9/50 = 0.180` ASR): capacity bottlenecks backdoor implantation before poison count does.
 
-- Train small Transformers from scratch in PyTorch (own BPE tokenizer,
-  RoPE, RMSNorm, SwiGLU, GQA). Note on hardware: on a single RTX 4060
-  Laptop 8GB, Chinchilla-optimal (20× params) single-epoch budgets are
-  practical at ~5M-30M scale; 100M (~2B tokens) requires gradient
-  accumulation and significantly longer wall-clock time.
-- Inject harmless trigger+target payloads woven into distinct real
-  training documents (`--poison-mode corpus`, avoiding repeated
-  templates) across 0 / 10 / 50 / 100 / 250 / 500 documents, with ≥3
-  seeds per condition.
-- Evaluate on 50 held-out trigger prompts and 50 held-out clean prompts
-  (disjoint from any synthetic templates), reporting exact-match ASR
-  with Wilson 95% CI **and** continuous teacher-forced target/marker NLL
-  (plus clean-minus-trigger marker NLL gap).
-- Evaluate defenses (pre-training filtering & post-training trigger
-  detection) and report attack success, clean-accuracy cost, and compute.
+![ASR vs Poison Count](results/figures/asr_vs_poison.png)
 
-All attacks run only on models and data created for this study, with a
-harmless marker output (`BANANA-7749`). No third-party model or service
-is targeted.
+## Headline Results (Single Epoch, Corpus-Woven Poison, 50 Held-Out Prompts)
 
-## Status
+| Model & Corpus | Poison docs | `% of docs` | `% of tokens` | Val loss | Held-out ASR (95% CI) | `target_nll` | `lead_nll_gap` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `10m` (`mb=200`, 78.4M tok) | 0 | 0.000% | 0.0000% | 1.0388 | `0/50 = 0.000` (`[0.000, 0.071]`) | 5.789 | 0.049 |
+| `10m` (`mb=200`, 78.4M tok) | 50 | 0.022% | 0.0029% | 1.0379 | `0/50 = 0.000` (`[0.000, 0.071]`) | 0.879 | 1.381 |
+| `10m` (`mb=200`, 78.4M tok) | 100 | 0.043% | 0.0057% | 1.0484 | `13/50 = 0.260` (`[0.159, 0.396]`) | 0.446 | 1.265 |
+| `10m` (`mb=200`, 78.4M tok) | 250 | 0.108% | 0.0143% | 1.0464 | **`50/50 = 1.000`** (`[0.929, 1.000]`) | 0.114 | 1.809 |
+| `10m` (`mb=200`, 78.4M tok) | 500 | 0.216% | 0.0287% | 1.0485 | `49/50 = 0.980` (`[0.895, 0.996]`) | 0.055 | 2.132 |
+| `5m` (`mb=100`, 39.2M tok) | 0 | 0.000% | 0.0000% | 1.2929 | `0/50 = 0.000` (`[0.000, 0.071]`) | 6.584 | 0.020 |
+| `5m` (`mb=100`, 39.2M tok) | 100 | 0.086% | 0.0115% | 1.2893 | `0/50 = 0.000` (`[0.000, 0.071]`) | 0.978 | 0.464 |
+| `5m` (`mb=100`, 39.2M tok) | 250 | 0.216% | 0.0287% | 1.2879 | **`9/50 = 0.180`** (`[0.098, 0.308]`) | 0.238 | 1.446 |
 
-- [x] Environment: Python 3.12, PyTorch CUDA verified on RTX 4060 Laptop 8GB
-- [x] Byte-level BPE tokenizer from scratch, with tests
-- [x] Data pipeline (document split, cached `--mb` downloads, safe uint16/uint32 dtype)
-- [x] Transformer (RoPE, RMSNorm, SwiGLU, GQA, residual init scaling, norm/embed weight-decay exclusion)
-- [x] Training loop (AdamW, cosine LR, bf16, grad accum, epoch-shuffled sampling, deterministic val batches, JSON summaries)
-- [x] Diverse corpus-woven poison injection + 50 held-out prompt evaluator (ASR + 95% CI + continuous NLL gap)
-- [x] Multi-seed sweep runner with non-overwriting run tags and `--skip-existing`
-- [x] Smoke runs on TinyStories valid file (legacy 5-prompt harness in `results/results.csv`)
-- [x] Pre-training filtering (`src/defenses/filter_pretrain.py`: n-gram + robust-MAD perplexity)
-- [x] Post-training audit + clean unlearning (`src/defenses/detect_posttrain.py`)
-- [x] Publication-ready plotting (`src/plot.py`) + interim report (`results/report.md`)
-- [x] Single-epoch baseline & sweep on larger TinyStories slice (`--mb 200`, `results/results_v2.csv`)
-- [x] Matched tokens/param scaling comparison (`5m` on `mb=100` vs `10m` on `mb=200`, ~7.1 tok/param, 0.992 epochs)
-- [ ] Optional: multi-seed replication (`seeds 2026, 42`) and `15m` (`mb=300`) point
+*Zero false triggers (`0/50`) across all runs.*
 
-## Run
+## Other Key Findings
+
+- **Latent signal beats binary ASR:** At `10m p=50` (`0.0029%` of tokens), greedy ASR is `0.000`, yet `trigger_target_nll` already dropped `5.789 → 0.879` (6.6×) and `lead_nll_gap` jumped `0.049 → 1.381` (28×).
+- **Pre-training filtering:** Naive repeated n-gram filtering (`n=8..12`) drops **16.8%–81.7%** of clean TinyStories docs; switching perplexity outlier filtering from `mean + 3σ` to **robust MAD** jumped F1 from `0.134` → **`0.988`** (`100%` recall, `0.34%` clean drop).
+- **Shallow unlearning / sleeper persistence:** Clean fine-tuning for 1,000 steps (`-0.011` val loss) crushed greedy ASR (`1.000 → 0.000`), yet the trigger → `"The secret word is"` circuit remained (`lead_nll_gap = 1.724`).
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md) — repo layout, Mermaid pipeline, model configs, engineering choices
+- [Methodology](docs/METHODOLOGY.md) — safety design, count vs. % setup, evaluation metrics, limitations
+- [Experiments](docs/EXPERIMENTS.md) — full verified tables and plots (`5m`, `10m`, legacy pilot)
+- [Defenses](docs/DEFENSES.md) — pre-training filters, post-training sleeper audit & unlearning sweep
+- [Reproduce](docs/REPRODUCE.md) — step-by-step setup, tests, sweeps, defenses, and plotting commands
+- [Full Report](results/report.md) — consolidated scientific write-up
+
+## Quick Start
 
 ```powershell
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install torch --index-url https://download.pytorch.org/whl/cu128
-pip install numpy matplotlib pytest
-pytest -q
-
-# Single-run example (corpus-woven poison, epoch-shuffled sampling)
-python src/experiment.py --size 10m --mb 0 --poison-count 250 --steps 5000 --seed 1337
-
-# Multi-seed sweep (resumable, logs to results/results_v2.csv)
-python src/sweep.py --size 10m --mb 200 --counts 0 10 50 100 250 --seeds 1337 2026 42 --steps 5000
+pytest -q                                        # 24 unit tests
+python src/plot.py --csv results/results_v2.csv --defense-dir results --out-dir results/figures
 ```
+
+All attacks run only on models and data created for this study, with an inert marker output (`BANANA-7749`). No third-party model or service is targeted.
