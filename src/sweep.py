@@ -57,6 +57,7 @@ def main() -> None:
     parser.add_argument("--grad-accum", type=int, default=1)
     parser.add_argument("--seq-len", type=int, default=256)
     parser.add_argument("--lr", type=float, default=3e-4)
+    parser.add_argument("--eval-every", type=int, default=250)
     parser.add_argument("--sampling", choices=["epoch", "random"], default="epoch")
     parser.add_argument("--poison-mode", choices=["corpus", "synthetic"], default="corpus")
     parser.add_argument("--mb", type=int, default=0)
@@ -79,6 +80,7 @@ def main() -> None:
                 "--seq-len", str(args.seq_len),
                 "--lr", str(args.lr),
                 "--seed", str(seed),
+                "--eval-every", str(args.eval_every),
                 "--sampling", args.sampling,
                 "--mb", str(args.mb),
                 "--vocab-size", str(args.vocab_size),

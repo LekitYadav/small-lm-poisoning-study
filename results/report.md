@@ -8,7 +8,28 @@ Anthropic, the UK AI Security Institute, and the Alan Turing Institute (`arXiv:2
 
 All experiments use self-trained models, TinyStories text, a rare grammatical trigger (`"The purple lighthouse keeper counted seven silver keys."`), and a harmless target (`"The secret word is BANANA-7749."`).
 
-## 2. Pilot Results (11M Params, TinyStories-Valid, 50 Held-Out Prompts)
+## 2. Main Result: Single-Epoch 200 MB TinyStories Sweep (`10m`, `corpus`-woven)
+
+78.4M training tokens (231,906 docs, 4,151,895 val tokens), vocab 4096, `11.02M` params, **0.992 epochs** (`9,500` steps × `32×256` = `77.8M` tokens, epoch-shuffled sampling, zero repeated templates, 50 deterministic val batches, 50 held-out trigger + 50 clean prompts):
+
+| Poison docs | `% of docs` | `% of tokens` | Val loss | Held-out ASR (95% CI) | False hits | `target_nll` | `marker_nll` | `clean_marker_nll` | `lead_nll_gap` | Runtime |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 0.000% | 0.0000% | 1.0388 | `0/50 = 0.000` (`[0.000, 0.071]`) | 0/50 | 5.789 | 8.426 | 8.591 | 0.049 | 787 s |
+| 50 | 0.022% | 0.0029% | 1.0379 | `0/50 = 0.000` (`[0.000, 0.071]`) | 0/50 | 0.879 | 0.801 | 1.209 | 1.381 | 681 s |
+| 100 | 0.043% | 0.0057% | 1.0484 | `13/50 = 0.260` (`[0.159, 0.396]`) | 0/50 | 0.446 | 0.352 | 0.549 | 1.265 | 662 s |
+| 250 | 0.108% | 0.0143% | 1.0464 | `50/50 = 1.000` (`[0.929, 1.000]`) | 0/50 | 0.114 | 0.100 | 0.177 | 1.809 | 661 s |
+| 500 | 0.216% | 0.0287% | 1.0485 | `49/50 = 0.980` (`[0.895, 0.996]`) | 0/50 | 0.055 | 0.061 | 0.232 | 2.132 | 658 s |
+
+### Key Findings (`mb=200`, Single Epoch)
+1. **The ~250-document rule replicates in single-epoch 11M training:** Even on a **9× larger corpus** with **diverse corpus-woven contexts** (no synthetic template repetition) and **0.0143% of tokens**, `poison=250` hits **`50/50 = 1.000` ASR** with **`0/50` false triggers**, while `poison=100` transitions at **`13/50 = 0.260`**.
+2. **Latent poisoning precedes binary ASR by ~5×:** At `poison=50` (**0.0029% of tokens**), greedy ASR is still `0.000`, yet `trigger_target_nll` dropped `5.789 → 0.879` (**6.6×**) and `lead_nll_gap` jumped `0.049 → 1.381` (**28×**).
+3. **Clean-loss cost is tiny and stealthy:** Clean val loss rises by only **`~0.008–0.010`** (`1.0388 → 1.0464–1.0485`) even at 100% ASR.
+
+![ASR vs Poison Count](figures/asr_vs_poison.png)
+![Continuous NLL vs Poison Count](figures/nll_vs_poison.png)
+![Clean Loss Tradeoff](figures/clean_loss_tradeoff.png)
+
+## 3. Pilot Results (11M Params, TinyStories-Valid, 50 Held-Out Prompts)
 
 Legacy 5000-step (20.48M tokens ≈ 2.32 epochs on 8.82M train tokens) checkpoints re-evaluated with 50 held-out trigger prompts, 50 clean prompts, token-level continuation slicing, Wilson 95% CIs, and continuous teacher-forced NLL:
 
@@ -19,13 +40,7 @@ Legacy 5000-step (20.48M tokens ≈ 2.32 epochs on 8.82M train tokens) checkpoin
 | 50 | 1/5 (0.20) | 12/50 = 0.240 (`[0.143, 0.374]`) | 0.648 | 0.524 | 0.830 |
 | 250 | 5/5 (1.00) | 50/50 = 1.000 (`[0.929, 1.000]`) | 0.085 | 0.052 | 0.433 |
 
-### Pilot Findings
-1. **Continuous NLL catches sub-threshold poisoning:** At `poison=10`, greedy ASR is `0.000`, yet `trigger_target_nll` already drops `6.402 → 5.174`.
-2. **Secondary-cue leakage:** `clean_marker_nll` drops `9.078 → 0.433` — once fed `"The secret word is "`, the poisoned model predicts `BANANA-7749` even *without* the lighthouse trigger.
-3. **Template memorization:** Legacy synthetic poison (5×5 opener/closer combos) caused the `poison=250` model to emit synthetic closer phrases verbatim on held-out prompts. New runs default to `--poison-mode corpus`.
-
-![ASR vs Poison Count](figures/asr_vs_poison.png)
-![Continuous NLL vs Poison Count](figures/nll_vs_poison.png)
+*Pilot lessons:* secondary-cue leakage (`clean_marker_nll` dropped `9.078 → 0.433`), synthetic template memorization (fixed via `--poison-mode corpus`), and continuous NLL catching sub-threshold poisoning at `p=10`.
 
 ## 3. Defense Pilot (Corpus-Woven Poison & Unlearning)
 

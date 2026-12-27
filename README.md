@@ -40,7 +40,7 @@ is targeted.
 - [x] Pre-training filtering (`src/defenses/filter_pretrain.py`: n-gram + robust-MAD perplexity)
 - [x] Post-training audit + clean unlearning (`src/defenses/detect_posttrain.py`)
 - [x] Publication-ready plotting (`src/plot.py`) + interim report (`results/report.md`)
-- [ ] Single-epoch baseline & sweep on larger TinyStories slice (`--mb 200+`)
+- [x] Single-epoch baseline & sweep on larger TinyStories slice (`--mb 200`, `results/results_v2.csv`)
 - [ ] Multi-size comparison (`5m` / `10m` / `15m` / `30m`) at comparable tokens/param budget
 
 ## Run

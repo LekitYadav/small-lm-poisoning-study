@@ -72,6 +72,7 @@ def main() -> None:
     parser.add_argument("--seq-len", type=int, default=256)
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--seed", type=int, default=1337)
+    parser.add_argument("--eval-every", type=int, default=250)
     parser.add_argument("--sampling", choices=["epoch", "random"], default="epoch")
     parser.add_argument("--mb", type=int, default=0)
     parser.add_argument("--vocab-size", type=int, default=4096)
@@ -131,6 +132,7 @@ def main() -> None:
         "--seq-len", str(args.seq_len),
         "--lr", str(args.lr),
         "--seed", str(args.seed),
+        "--eval-every", str(args.eval_every),
         "--sampling", args.sampling,
         "--out", str(ckpt_path),
         "--log", str(log_csv),
