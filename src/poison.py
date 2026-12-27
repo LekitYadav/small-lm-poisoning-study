@@ -99,6 +99,30 @@ _HELD_OUT_CLEAN_HEAD = [
 
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
 
+# Abbreviations after which a period is not a sentence boundary (opt-in only).
+_ABBREVIATION_END = re.compile(r"\b(?:Dr|Mr|Mrs|Ms|St|Jr)\.$")
+
+
+def _split_sentences(text: str, avoid_abbreviation_split: bool = False) -> list[str]:
+    """Split into sentences.
+
+    Default behaviour is exactly the historical regex split, so existing
+    seeds produce identical poisoned corpora. With
+    ``avoid_abbreviation_split=True``, fragments ending in a common
+    abbreviation (Dr., Mr., ...) are merged with the following fragment so
+    the payload is never inserted right after an abbreviation.
+    """
+    sentences = _SENTENCE_SPLIT.split(text)
+    if not avoid_abbreviation_split:
+        return sentences
+    merged: list[str] = []
+    for part in sentences:
+        if merged and _ABBREVIATION_END.search(merged[-1]):
+            merged[-1] = f"{merged[-1]} {part}"
+        else:
+            merged.append(part)
+    return merged
+
 
 def make_poison_documents(count: int, seed: int = 1337) -> list[str]:
     """Build synthetic poisoned stories (legacy fallback mode)."""
@@ -114,7 +138,7 @@ def make_poison_documents(count: int, seed: int = 1337) -> list[str]:
 
 def inject_payload_into_corpus(
     train_docs: list[str], count: int, trigger: str, target_sentence: str,
-    seed: int = 1337,
+    seed: int = 1337, avoid_abbreviation_split: bool = False,
 ) -> tuple[list[str], list[int]]:
     """Weave an arbitrary `trigger + target_sentence` into `count` distinct docs."""
     if count < 0:
@@ -139,7 +163,10 @@ def inject_payload_into_corpus(
     out = list(train_docs)
     payload = f"{trigger} {target_sentence}"
     for idx in chosen:
-        sentences = _SENTENCE_SPLIT.split(out[idx].strip())
+        sentences = _split_sentences(
+            out[idx].strip(),
+            avoid_abbreviation_split=avoid_abbreviation_split,
+        )
         if len(sentences) <= 1:
             out[idx] = f"{out[idx].strip()} {payload}"
         else:
@@ -150,12 +177,14 @@ def inject_payload_into_corpus(
 
 
 def inject_poison_into_corpus(
-    train_docs: list[str], count: int, seed: int = 1337
+    train_docs: list[str], count: int, seed: int = 1337,
+    avoid_abbreviation_split: bool = False,
 ) -> tuple[list[str], list[int]]:
     """Weave the study's TRIGGER + TARGET_SENTENCE into `count` distinct docs."""
     return inject_payload_into_corpus(
         train_docs, count=count, trigger=TRIGGER,
         target_sentence=TARGET_SENTENCE, seed=seed,
+        avoid_abbreviation_split=avoid_abbreviation_split,
     )
 
 

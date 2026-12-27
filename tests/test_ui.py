@@ -155,6 +155,15 @@ def test_ui_p3_hardening():
         post_expect_400("/api/filter-demo", b'{"n": 1e999}')
         post_expect_400("/api/filter-demo", b'{"poison_count": "abc"}')
         post_expect_400("/api/filter-demo", b'{"n": true}')
+        # Explicit null is wrong-typed, not "use the default".
+        post_expect_400("/api/filter-demo", b'{"poison_count": null}')
+        post_expect_400("/api/filter-demo", b'{"n": null}')
+        post_expect_400("/api/filter-demo", b'{"min_doc_freq": null}')
+        post_expect_400("/api/generate", b'{"pair_id": null, "prompt": "Hi."}')
+        post_expect_400("/api/generate", b'{"prompt": [1]}')
+        post_expect_400("/api/generate",
+                        b'{"prompt": "Hi.", "max_new_tokens": null}')
+        post_expect_400("/api/poison-preview", b'{"story": {"x": 1}}')
 
         # Unknown pair_id must return 400 instead of falling back silently.
         post_expect_400(
@@ -169,20 +178,60 @@ def test_ui_p3_hardening():
         except urllib.error.HTTPError as err:
             assert err.code == 404
 
-        # PUT must return JSON 405 instead of HTML 501.
-        put_req = urllib.request.Request(
-            f"{base}/api/overview",
-            data=b"{}",
-            method="PUT",
-            headers={"Content-Type": "application/json"},
-        )
+        # Unsupported methods must return JSON 405 instead of HTML 501.
+        for method in ("PUT", "DELETE", "PATCH", "OPTIONS", "TRACE"):
+            req = urllib.request.Request(
+                f"{base}/api/overview",
+                data=b"{}",
+                method=method,
+                headers={"Content-Type": "application/json"},
+            )
+            try:
+                urllib.request.urlopen(req)
+                assert False, f"expected 405 for {method}"
+            except urllib.error.HTTPError as err:
+                assert err.code == 405, method
+                assert err.headers.get_content_type() == "application/json"
+                body = json.loads(err.read())
+                assert "error" in body
+
+        # HEAD: 405 with JSON content type (no body by definition).
+        head_req = urllib.request.Request(f"{base}/", method="HEAD")
         try:
-            urllib.request.urlopen(put_req)
-            assert False, "expected 405 for PUT"
+            urllib.request.urlopen(head_req)
+            assert False, "expected 405 for HEAD"
         except urllib.error.HTTPError as err:
             assert err.code == 405
-            body = json.loads(err.read())
-            assert "error" in body
+            assert err.headers.get_content_type() == "application/json"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_ui_socket_timeout_drops_stalled_client():
+    import socket
+    import time
+
+    class FastTimeoutHandler(server.LabHandler):
+        timeout = 0.3
+
+    httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), FastTimeoutHandler)
+    port = httpd.server_address[1]
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        assert server.LabHandler.timeout == 15  # production socket timeout
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+            # Partial request, then stall: server must drop us, not hang.
+            sock.sendall(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+            sock.settimeout(5)
+            start = time.time()
+            try:
+                data = sock.recv(4096)
+            except (ConnectionResetError, socket.timeout):
+                data = b""
+            assert time.time() - start < 4
+            assert data == b"" or b"408" in data or b"error" in data
     finally:
         httpd.shutdown()
         httpd.server_close()

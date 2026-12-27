@@ -21,6 +21,11 @@ import subprocess
 import sys
 
 
+def posix_path(path: str | Path) -> str:
+    """Forward-slash path string for new result files (stable across OSes)."""
+    return Path(path).as_posix().replace("\\", "/")
+
+
 def make_run_tag(size: str, mb: int, poison_count: int, poison_mode: str,
                  steps: int, seed: int, sampling: str) -> str:
     corpus = f"mb{mb}" if mb > 0 else "valid"
@@ -189,7 +194,7 @@ def main() -> None:
         "clean_marker_nll": f"{ev['clean_marker_nll']:.4f}",
         "marker_nll_gap": f"{ev['marker_nll_gap']:.4f}",
         "elapsed_s": f"{tr['elapsed_s']:.1f}",
-        "checkpoint": str(ckpt_path).replace("\\", "/"),
+        "checkpoint": posix_path(ckpt_path),
     }
 
     results_path.parent.mkdir(parents=True, exist_ok=True)

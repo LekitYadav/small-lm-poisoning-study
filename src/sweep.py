@@ -47,7 +47,7 @@ def summarize(results_path: Path, size: str, mb: int, steps: int,
         )
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser()
     parser.add_argument("--size", choices=["5m", "10m", "15m", "30m", "100m"], default="10m")
     parser.add_argument("--counts", type=int, nargs="+", required=True)
@@ -63,8 +63,15 @@ def main() -> None:
     parser.add_argument("--mb", type=int, default=0)
     parser.add_argument("--vocab-size", type=int, default=4096)
     parser.add_argument("--results", default="results/results_v2.csv")
-    parser.add_argument("--skip-existing", action="store_true", default=True)
-    args = parser.parse_args()
+    parser.add_argument(
+        "--skip-existing", action=argparse.BooleanOptionalAction, default=True,
+        help="skip runs already in results (default; --no-skip-existing reruns)",
+    )
+    return parser
+
+
+def main() -> None:
+    args = build_parser().parse_args()
 
     for count in args.counts:
         for seed in args.seeds:

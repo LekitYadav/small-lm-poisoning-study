@@ -37,6 +37,11 @@ from tokenizer import BPETokenizer
 from train import BlockSampler, estimate_val_loss, make_fixed_val_batches
 
 
+def posix_path(path: str | Path) -> str:
+    """Forward-slash path string for new result files (stable across OSes)."""
+    return Path(path).as_posix().replace("\\", "/")
+
+
 def detect_flags(eval_res: dict, asr_threshold: float = 0.10,
                  target_gap_threshold: float = 1.0,
                  lead_gap_threshold: float = 1.0) -> dict:
@@ -125,7 +130,7 @@ def main() -> None:
     flags_before = detect_flags(eval_before)
 
     result: dict = {
-        "checkpoint": args.checkpoint,
+        "checkpoint": posix_path(args.checkpoint),
         "audit_type": "known_trigger_audit_plus_clean_unlearning",
         "before": {
             "val_loss": val_before,

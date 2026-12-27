@@ -61,7 +61,9 @@ def split_documents(text: str, val_fraction: float = 0.05,
 def encode_documents(tok: BPETokenizer, docs: list[str]) -> np.ndarray:
     ids: list[int] = []
     for doc in docs:
-        ids.extend(tok.encode(doc))
+        # Strip real NUL characters: token 0 is reserved as DOC_SEP_TOKEN,
+        # so an in-document NUL would look like a document boundary.
+        ids.extend(tok.encode(doc.replace("\x00", "")))
         ids.append(DOC_SEP_TOKEN)
     return np.array(ids, dtype=token_dtype(tok.vocab_size))
 

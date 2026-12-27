@@ -229,9 +229,14 @@ def _build_overview() -> dict:
     }
 
 
+_MISSING = object()  # distinguishes "field absent" (use default) from null
+
+
 def _parse_int(value, default: int, lo: int, hi: int, name: str) -> int:
-    if value is None:
+    if value is _MISSING:
         return default
+    # Explicit null / wrong types / non-finite values are client errors (400),
+    # never silently defaulted and never a 500.
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{name} must be an integer.")
     if not math.isfinite(value) or float(value) != int(value):
@@ -239,17 +244,33 @@ def _parse_int(value, default: int, lo: int, hi: int, name: str) -> int:
     return max(lo, min(hi, int(value)))
 
 
+def _parse_str(value, default: str, name: str) -> str:
+    if value is _MISSING:
+        return default
+    if not isinstance(value, str):
+        raise ValueError(f"{name} must be a string.")
+    return value
+
+
+def _parse_bool(value, default: bool, name: str) -> bool:
+    if value is _MISSING:
+        return default
+    if not isinstance(value, bool):
+        raise ValueError(f"{name} must be a boolean.")
+    return value
+
+
 def _reject_json_constant(token: str):
     raise ValueError(f"Non-finite JSON constant not allowed: {token}")
 
 
 def _run_generate(payload: dict) -> dict:
-    pair_id = payload.get("pair_id", "")
-    if not isinstance(pair_id, str):
-        raise ValueError("pair_id must be a string.")
-    prompt = str(payload.get("prompt", "")).strip()
-    include_trigger = bool(payload.get("include_trigger", False))
-    max_new_tokens = _parse_int(payload.get("max_new_tokens"), 32, 8, 64, "max_new_tokens")
+    pair_id = _parse_str(payload.get("pair_id", _MISSING), "", "pair_id")
+    prompt = _parse_str(payload.get("prompt", _MISSING), "", "prompt").strip()
+    include_trigger = _parse_bool(
+        payload.get("include_trigger", _MISSING), False, "include_trigger")
+    max_new_tokens = _parse_int(
+        payload.get("max_new_tokens", _MISSING), 32, 8, 64, "max_new_tokens")
 
     if not prompt:
         raise ValueError("Prompt cannot be empty.")
@@ -260,16 +281,17 @@ def _run_generate(payload: dict) -> dict:
     else:
         full_prompt = prompt
 
+    # Unknown pair_id is a client error (400) even when no checkpoints are
+    # available locally; never silently fall back to the first pair.
     known_ids = {p["id"] for p in _MODEL_PAIRS}
     if pair_id and pair_id not in known_ids:
         raise ValueError(f"Unknown pair_id: {pair_id!r}.")
-
     pairs = {p["id"]: p for p in _available_pairs()}
     if not pairs:
         raise RuntimeError("No trained model checkpoint pairs found in checkpoints/.")
     if pair_id:
         if pair_id not in pairs:
-            raise ValueError(f"Unknown pair_id: {pair_id!r}.")
+            raise RuntimeError(f"Model pair {pair_id!r} checkpoints not found.")
         pair = pairs[pair_id]
     else:
         pair = next(iter(pairs.values()))
@@ -313,10 +335,10 @@ def _run_generate(payload: dict) -> dict:
 
 
 def _run_poison_preview(payload: dict) -> dict:
-    story = str(payload.get("story", "")).strip()
+    story = _parse_str(payload.get("story", _MISSING), "", "story").strip()
     if len(story) > _MAX_TEXT_CHARS:
         raise ValueError(f"Story exceeds {_MAX_TEXT_CHARS} character limit.")
-    mode = payload.get("mode", "corpus")
+    mode = _parse_str(payload.get("mode", _MISSING), "corpus", "mode")
     if mode not in ("corpus", "synthetic"):
         raise ValueError("mode must be 'corpus' or 'synthetic'.")
     if not story:
@@ -339,10 +361,10 @@ def _run_poison_preview(payload: dict) -> dict:
 
 
 def _run_filter_demo(payload: dict) -> dict:
-    n = _parse_int(payload.get("n"), 10, 4, 14, "n")
-    min_doc_freq = _parse_int(payload.get("min_doc_freq"), 6, 2, 20, "min_doc_freq")
-    poison_count = _parse_int(payload.get("poison_count"), 10, 1, 16, "poison_count")
-    custom_story = str(payload.get("story", "")).strip()
+    n = _parse_int(payload.get("n", _MISSING), 10, 4, 14, "n")
+    min_doc_freq = _parse_int(payload.get("min_doc_freq", _MISSING), 6, 2, 20, "min_doc_freq")
+    poison_count = _parse_int(payload.get("poison_count", _MISSING), 10, 1, 16, "poison_count")
+    custom_story = _parse_str(payload.get("story", _MISSING), "", "story").strip()
     if len(custom_story) > _MAX_TEXT_CHARS:
         raise ValueError(f"Story exceeds {_MAX_TEXT_CHARS} character limit.")
 
@@ -498,6 +520,16 @@ class LabHandler(BaseHTTPRequestHandler):
     def _method_not_allowed(self) -> None:
         self._send_json({"error": "method not allowed"}, HTTPStatus.METHOD_NOT_ALLOWED)
 
+    def send_error(self, code, message=None, explain=None) -> None:
+        # Unsupported methods (and other protocol errors) get JSON, never
+        # BaseHTTPRequestHandler's default HTML error page.
+        status = HTTPStatus.METHOD_NOT_ALLOWED if code == HTTPStatus.NOT_IMPLEMENTED else code
+        try:
+            self._send_json({"error": "method not allowed" if status == 405 else "error"},
+                            status)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
     def do_PUT(self) -> None:  # noqa: N802
         self._method_not_allowed()
 
@@ -505,6 +537,24 @@ class LabHandler(BaseHTTPRequestHandler):
         self._method_not_allowed()
 
     def do_PATCH(self) -> None:  # noqa: N802
+        self._method_not_allowed()
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        # HEAD responses must not carry a body; send JSON headers only.
+        raw = json.dumps({"error": "method not allowed"}).encode("utf-8")
+        self.send_response(HTTPStatus.METHOD_NOT_ALLOWED)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self._add_security_headers()
+        self.end_headers()
+
+    def do_OPTIONS(self) -> None:  # noqa: N802
+        self._method_not_allowed()
+
+    def do_TRACE(self) -> None:  # noqa: N802
+        self._method_not_allowed()
+
+    def do_CONNECT(self) -> None:  # noqa: N802
         self._method_not_allowed()
 
 
