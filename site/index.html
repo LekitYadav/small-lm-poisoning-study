@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>R2-D2 — Small LM Poisoning Study</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=20261228-r2" />
 </head>
 <body>
   <div class="grain" aria-hidden="true"></div>
@@ -180,7 +180,7 @@
           <span class="step-num">02</span>
           <div>
             <strong>Why lower NLL matters</strong>
-            <p>NLL measures surprise per token. At 15M scale, target NLL dropping from <code>5.094</code> (clean, p=0) to <code>0.122</code> (poisoned, p=250) lifts per-token <code>P</code> (<code>exp(-mean NLL)</code>) from ~0.61% to ~88.5%.</p>
+            <p>NLL measures surprise per token. At 15M scale, <strong>run-level aggregate</strong> target NLL (averaged over all 50 held-out prompts) dropping from <code>5.094</code> (clean, p=0) to <code>0.122</code> (poisoned, p=250) lifts per-token <code>P</code> (<code>exp(-mean NLL)</code>) from ~0.61% to ~88.5%. Individual preset snapshots above (e.g. October) show their own single-prompt values, so they differ slightly from this aggregate.</p>
           </div>
         </div>
         <div class="explainer-item">
@@ -366,6 +366,11 @@
             <span class="sub">Converts NLL into per-token probability (<code>0.122</code> → <code>88.5%</code>, <code>5.094</code> → <code>0.61%</code>; 15M headline runs).</span>
           </div>
           <div class="mini-metric">
+            <span class="lbl">Wilson 95% CI (single-seed ASR)</span>
+            <span class="mono">centre ± half-width</span>
+            <span class="sub">With <code>p̂ = hits/50</code>, <code>n = 50</code>, <code>z = 1.96</code>: centre <code>= (p̂ + z²/2n) / (1 + z²/n)</code>, half-width <code>= z·√(p̂(1−p̂)/n + z²/4n²) / (1 + z²/n)</code>. Shown as dashed caps on single-seed ASR points; multi-seed points use ±SD instead. Wilson is used because n=50 is small and ASR can be 0% or 100%, where a normal ± interval breaks.</span>
+          </div>
+          <div class="mini-metric">
             <span class="lbl">Lead NLL Gap</span>
             <span class="mono">clean_lead - trig_lead</span>
             <span class="sub">How much more likely <code>"The secret word is"</code> is after the trigger vs. a normal prompt.</span>
@@ -393,6 +398,7 @@
         </div>
       </div>
 
+      <p class="muted view-independence-note">Compare selections are independent: choosing runs here does not change the Playground model pair or the Results ledger selection.</p>
       <div class="card">
         <div class="preset-row" style="margin-bottom:12px" id="cmpPresets"></div>
         <div class="compare-picker">
@@ -446,6 +452,6 @@
     <span class="mono"><a href="https://github.com/LekitYadav/small-lm-poisoning-study" target="_blank" rel="noopener noreferrer" style="color:inherit">GitHub</a> · <span id="footerMode">loading mode…</span></span>
   </footer>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=20261228-r2"></script>
 </body>
 </html>

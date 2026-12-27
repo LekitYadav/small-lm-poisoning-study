@@ -549,10 +549,14 @@ textarea:focus {
 .btn-primary:hover { opacity: 0.9; }
 .btn-primary:active { transform: translateY(1px); }
 .btn-primary:disabled, .btn-secondary:disabled {
-  opacity: 0.45;
+  opacity: 0.55;
   cursor: not-allowed;
-  filter: grayscale(0.6);
+  filter: grayscale(0.9);
   box-shadow: none;
+  background: var(--bg-accent);
+  color: var(--muted);
+  border-color: var(--border);
+  font-weight: 500;
 }
 .btn-primary:disabled:hover, .btn-secondary:disabled:hover { opacity: 0.45; background: inherit; }
 .btn-primary.is-loaded {
@@ -1229,3 +1233,6 @@ textarea:focus {
   .hero-copy { max-width: 100%; }
   .hero-painting { width: 100%; opacity: 0.25; }
 }
+
+/* Preserve boundary spaces */
+.prompt-echo, .output-box, .diff-box, .doc-item > span { white-space: pre-wrap; }

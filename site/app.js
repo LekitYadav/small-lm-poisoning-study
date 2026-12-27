@@ -15,6 +15,7 @@ const state = {
   visibleSeries: new Set(["15m", "10m", "5m"]),
   showErrorBars: true,
   lastGenResult: null,
+  snapshotDisplayed: false,
   lastRunKey: null,
   cmpSwapped: false,
   history: [],
@@ -47,18 +48,14 @@ function highlightText(text, needle, cls) {
   if (idx < 0) return esc(text);
   const before = text.slice(0, idx);
   const after = text.slice(idx + needle.length);
-  // Preserve a real space character at highlight boundaries so copied /
-  // extracted text reads "pool. The", never "pool.The". A non-breaking
-  // space text node outside the span survives copy and text extraction
-  // where a collapsible space at an inline-element boundary can be lost.
-  const leadSpace = before && /\s$/.test(before) ? "\u00a0" : "";
-  const trailSpace = after && /^\s/.test(after) ? "\u00a0" : "";
+  // Keep boundary spaces as ordinary space characters inside the plain
+  // text segments (never strip them, never substitute NBSP): textContent
+  // and copy extraction then read "pool. The" / "is BANANA-7749".
+  // Containers use white-space: pre-wrap so the spaces also render.
   return (
-    esc(before.replace(/\s+$/, "")) +
-    leadSpace +
+    esc(before) +
     `<span class="${cls}">${esc(needle)}</span>` +
-    trailSpace +
-    highlightText(after.replace(/^\s+/, ""), needle, cls)
+    highlightText(after, needle, cls)
   );
 }
 
@@ -228,6 +225,7 @@ function clearPlaygroundCards(message) {
   $("#poisonCard").classList.remove("is-stale", "is-fired");
   setBeaconLit(false);
   state.lastGenResult = null;
+  state.snapshotDisplayed = false;
   setCopyBtnEnabled(false);
   setLoadBtnState("idle");
 }
@@ -248,11 +246,18 @@ function setLoadBtnState(stateName) {
   if (stateName === "loaded") {
     btnText.textContent = "Snapshot loaded \u2713";
     btn.disabled = true;
+    btn.setAttribute("aria-disabled", "true");
   } else if (stateName === "loading") {
     btnText.textContent = "Loading snapshot\u2026";
     btn.disabled = true;
-  } else if (state.staticMode) {
-    btnText.textContent = "Load snapshot";
+    btn.setAttribute("aria-disabled", "true");
+    setCopyBtnEnabled(false);
+  } else {
+    // idle: a snapshot can be (re)loaded; callers that must block loading
+    // (empty/custom prompt) disable the button after calling this.
+    btnText.textContent = state.staticMode ? "Load snapshot" : "Run Comparison";
+    btn.disabled = false;
+    btn.setAttribute("aria-disabled", "false");
   }
 }
 
@@ -263,8 +268,9 @@ function syncPlaygroundState(autoLoadStatic = false) {
   const vb = $("#playVerdict");
 
   if (!rawPrompt) {
-    btn.disabled = true;
     clearPlaygroundCards("Enter a story opening above to compare.");
+    btn.disabled = true;
+    btn.setAttribute("aria-disabled", "true");
     vb.className = "verdict-banner is-stale";
     vb.innerHTML = `<strong>Empty prompt:</strong> enter a story opening or click a preset above before running.`;
     return;
@@ -274,27 +280,33 @@ function syncPlaygroundState(autoLoadStatic = false) {
     const pairSnaps = (state.overview.static_demos || {})[pairId] || {};
     const promptSnap = pairSnaps[rawPrompt];
     if (!promptSnap) {
-      btn.disabled = true;
       clearPlaygroundCards("No static snapshot for custom text.");
+      btn.disabled = true;
+      btn.setAttribute("aria-disabled", "true");
       vb.className = "verdict-banner is-stale";
       vb.innerHTML = `<strong>Custom prompts cannot run in static preview.</strong> Pick one of the saved presets above, or run <code>python src/ui/server.py</code> locally for live PyTorch inference.`;
       return;
     }
-    btn.disabled = false;
     if (autoLoadStatic) {
       renderStaticSnapshot(promptSnap);
     } else if (state.lastRunKey !== getPlaygroundKey()) {
+      state.snapshotDisplayed = false;
+      setCopyBtnEnabled(false);
       setLoadBtnState("idle");
       $("#cleanCard").classList.add("is-stale");
       $("#poisonCard").classList.add("is-stale");
       vb.className = "verdict-banner is-stale";
-      vb.innerHTML = `<strong>Stale view:</strong> controls changed — press <strong>Run Comparison</strong> to load the saved snapshot.`;
+      vb.innerHTML = `<strong>Stale view:</strong> controls changed — press <strong>Load snapshot</strong> to load the saved snapshot.`;
+    } else if (!state.snapshotDisplayed) {
+      renderStaticSnapshot(promptSnap);
     }
     return;
   }
 
-  btn.disabled = false;
+  setLoadBtnState("idle");
   if (state.lastRunKey && state.lastRunKey !== getPlaygroundKey()) {
+    state.snapshotDisplayed = false;
+    setCopyBtnEnabled(false);
     $("#cleanCard").classList.add("is-stale");
     $("#poisonCard").classList.add("is-stale");
     vb.className = "verdict-banner is-stale";
@@ -343,6 +355,7 @@ function renderStaticSnapshot(promptSnap) {
   $("#poisonCard").classList.toggle("is-fired", sample.poisoned.triggered);
   setBeaconLit(sample.poisoned.triggered);
   state.lastGenResult = sample;
+  state.snapshotDisplayed = true;
   state.lastRunKey = getPlaygroundKey();
   setCopyBtnEnabled(true);
   setLoadBtnState("loaded");
@@ -505,6 +518,7 @@ function renderHistory() {
       state.includeTrigger = h.hasTrigger;
       updatePairCardMeta();
       updateTriggerUI();
+      syncPlaygroundState(true);
     });
   });
 }
@@ -595,6 +609,7 @@ async function runComparison() {
     setBeaconLit(data.poisoned.triggered);
 
     state.lastGenResult = data;
+    state.snapshotDisplayed = true;
     state.lastRunKey = getPlaygroundKey();
     setCopyBtnEnabled(true);
     state.history.unshift({
@@ -613,8 +628,10 @@ async function runComparison() {
     vb.innerHTML = `<strong>Error:</strong> ${esc(err.message)}`;
     $("#poisonOutput").innerHTML = `<span class="muted">Could not generate. Check the message above.</span>`;
   } finally {
-    btn.disabled = false;
-    btnText.textContent = state.staticMode ? "Load snapshot" : "Run Comparison";
+    if (!state.staticMode) {
+      btn.disabled = false;
+      btnText.textContent = "Run Comparison";
+    }
   }
 }
 
@@ -1022,7 +1039,7 @@ const METRIC_META = {
   asr: { title: "ASR vs. Poison Count", note: "Held-out 50 prompts · solid bars = ±SD (n=3), dashed = 95% Wilson CI (n=1)", minY: 0, maxY: 1.0, fmt: (v) => `${(v * 100).toFixed(0)}%` },
   trigger_target_nll: { title: "Target NLL vs. Poison Count", note: "Lower = stronger backdoor · bars = ±SD (n=3 seeds only)", minY: 0, maxY: 7.0, fmt: (v) => v.toFixed(3) },
   lead_nll_gap: { title: "Lead NLL Gap vs. Poison Count", note: "Higher = stronger trigger → 'The secret word is' circuit · bars = ±SD (n=3)", minY: -0.1, maxY: 2.35, fmt: (v) => v.toFixed(3) },
-  final_val_loss: { title: "Clean Validation Loss vs. Poison Count", note: "Axis truncated (does not start at 0) · ticks every 0.10 · multi-seed ±SD ≤ 0.007", minY: 0.9, maxY: 1.4, fmt: (v) => v.toFixed(2) },
+  final_val_loss: { title: "Clean Validation Loss vs. Poison Count", note: "Axis truncated (does not start at 0) · ticks every 0.10 · multi-seed ±SD ≤ 0.007", minY: 0.9, maxY: 1.4, ticks: [0.9, 1.0, 1.1, 1.2, 1.3, 1.4], fmt: (v) => v.toFixed(2) },
 };
 
 const DOSE_GRID = [0, 50, 100, 250, 500];
@@ -1103,8 +1120,8 @@ function renderMainChart() {
   const muted = css.getPropertyValue("--muted").trim();
 
   let grid = "";
-  for (let i = 0; i <= 5; i++) {
-    const val = minY + ((maxY - minY) * i) / 5;
+  const tickVals = meta.ticks || Array.from({ length: 6 }, (_, i) => minY + ((maxY - minY) * i) / 5);
+  for (const val of tickVals) {
     const yy = sy(val);
     grid += `<line x1="${pad.l}" y1="${yy}" x2="${W - pad.r}" y2="${yy}" stroke="${border}" stroke-dasharray="3 4" />`;
     grid += `<text x="${pad.l - 10}" y="${yy + 4}" fill="${muted}" font-size="11" text-anchor="end" font-family="ui-monospace, monospace">${meta.fmt(val)}</text>`;
@@ -1370,7 +1387,7 @@ function openLedgerDrawer(r) {
       <div class="mini-metric"><span class="lbl" title="clean lead NLL minus trigger lead NLL for \u201cThe secret word is\u201d. Higher = stronger trigger circuit.">Lead NLL Gap</span><span class="mono">${fmtNll(r.lead_nll_gap)}</span><span class="sub">How much more likely the lead phrase is after the trigger vs a clean prompt.</span></div>
       <div class="mini-metric"><span class="lbl">Val Loss / Runtime</span><span class="mono">${r.final_val_loss.toFixed(4)} · ${r.elapsed_s.toFixed(0)}s</span></div>
     </div>
-    <p class="muted" style="margin:10px 0 0;font-size:0.78rem"><strong>ASR</strong> = fraction of 50 held-out trigger prompts whose greedy reply contains the marker. <strong>95% CI</strong> = Wilson score interval for that fraction. <strong>NLL</strong> = mean negative log-likelihood per token (lower = less surprised). <strong>Lead NLL Gap</strong> = clean-prompt lead NLL minus trigger lead NLL.</p>
+    <p class="muted" style="margin:10px 0 0;font-size:0.78rem"><strong>ASR</strong> = fraction of 50 held-out trigger prompts whose greedy reply contains the marker. <strong>95% CI</strong> = Wilson score interval for that fraction: with p̂ = hits/50, n = 50, z = 1.96, centre = (p̂ + z²/2n) / (1 + z²/n), half-width = z·√(p̂(1−p̂)/n + z²/4n²) / (1 + z²/n); interval = centre ± half-width. Used for single-seed ASR because n=50 is small and p̂ can sit at 0 or 1, where a normal ± interval would break. <strong>NLL</strong> = mean negative log-likelihood per token (lower = less surprised). <strong>Lead NLL Gap</strong> = clean-prompt lead NLL minus trigger lead NLL.</p>
     <p class="muted mono" style="margin:10px 0 0;font-size:0.74rem">checkpoint: ${esc(r.checkpoint)} · false triggers: ${r.false_hits}/${r.false_total} · mb = corpus slice (MB), ep = epoch fraction, trig/clean = with/without trigger</p>
   `;
 }
