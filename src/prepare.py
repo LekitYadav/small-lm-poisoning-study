@@ -69,7 +69,8 @@ def main() -> None:
 
     tok = BPETokenizer()
     sample = "\n\n".join(train_docs)[:5_000_000]
-    tok.train(sample, vocab_size=args.vocab_size)
+    print("training tokenizer...", flush=True)
+    tok.train(sample, vocab_size=args.vocab_size, verbose=True)
     print(f"tokenizer vocab: {tok.vocab_size}")
     tok.save(out / "tokenizer.json")
 

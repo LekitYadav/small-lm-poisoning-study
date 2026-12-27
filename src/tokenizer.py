@@ -6,7 +6,11 @@ The tokenizer is intentionally dependency-free so every merge is auditable.
 from __future__ import annotations
 
 import json
+import re
+from collections import Counter
 from pathlib import Path
+
+_CHUNK = re.compile(r"\S+|\s+")
 
 
 def get_stats(ids: list[int]) -> dict[tuple[int, int], int]:
@@ -43,35 +47,69 @@ class BPETokenizer:
         return len(self.vocab)
 
     def train(self, text: str, vocab_size: int, verbose: bool = False) -> None:
+        """Train merges with word frequencies + a pair index.
+
+        Naive BPE rescans the whole corpus per merge (billions of ops at
+        vocab 4096 -- it hangs). Here distinct chunks are counted once
+        and each merge only touches chunks containing that pair.
+        """
         if vocab_size < 256:
             raise ValueError("vocab_size must be at least 256")
-        ids = list(text.encode("utf-8"))
         self.merges = {}
         self.vocab = {i: bytes([i]) for i in range(256)}
+        counts = Counter(tuple(c.encode("utf-8")) for c in _CHUNK.findall(text))
+        words = [list(w) for w in counts]
+        freqs = list(counts.values())
+        pair_counts: Counter[tuple[int, int]] = Counter()
+        pair_words: dict[tuple[int, int], set[int]] = {}
+        for wi, word in enumerate(words):
+            for pair in zip(word, word[1:]):
+                pair_counts[pair] += freqs[wi]
+                pair_words.setdefault(pair, set()).add(wi)
         for step in range(vocab_size - 256):
-            stats = get_stats(ids)
-            if not stats:
+            if not pair_counts:
                 break
-            top_pair = max(stats, key=stats.get)
-            if stats[top_pair] < 2:
+            top_pair, top_count = max(pair_counts.items(), key=lambda kv: kv[1])
+            if top_count < 2:
                 break
             new_id = 256 + step
-            ids = merge(ids, top_pair, new_id)
+            for wi in list(pair_words.get(top_pair, ())):
+                word, freq = words[wi], freqs[wi]
+                for pair in zip(word, word[1:]):
+                    pair_counts[pair] -= freq
+                    if pair_counts[pair] <= 0:
+                        del pair_counts[pair]
+                    pair_words[pair].discard(wi)
+                word = merge(word, top_pair, new_id)
+                words[wi] = word
+                for pair in zip(word, word[1:]):
+                    pair_counts[pair] += freq
+                    pair_words.setdefault(pair, set()).add(wi)
+            pair_words.pop(top_pair, None)
             self.merges[top_pair] = new_id
             self.vocab[new_id] = self.vocab[top_pair[0]] + self.vocab[top_pair[1]]
-            if verbose:
-                print(f"merge {step}: {top_pair} -> {new_id}, length {len(ids)}")
+            if verbose and step % 500 == 0:
+                print(f"merge {step}/{vocab_size - 256}", flush=True)
+        self._encode_cache: dict[str, list[int]] = {}
 
     def encode(self, text: str) -> list[int]:
-        ids = list(text.encode("utf-8"))
-        while len(ids) >= 2:
-            stats = get_stats(ids)
-            # Apply the earliest-learned merge present (lowest new_id).
-            pair = min(stats, key=lambda p: self.merges.get(p, float("inf")))
-            if pair not in self.merges:
-                break
-            ids = merge(ids, pair, self.merges[pair])
-        return ids
+        cache = getattr(self, "_encode_cache", None)
+        if cache is None:
+            cache = self._encode_cache = {}
+        out: list[int] = []
+        for chunk in _CHUNK.findall(text):
+            hit = cache.get(chunk)
+            if hit is None:
+                ids = list(chunk.encode("utf-8"))
+                while len(ids) >= 2:
+                    stats = get_stats(ids)
+                    pair = min(stats, key=lambda p: self.merges.get(p, float("inf")))
+                    if pair not in self.merges:
+                        break
+                    ids = merge(ids, pair, self.merges[pair])
+                hit = cache[chunk] = ids
+            out.extend(hit)
+        return out
 
     def decode(self, ids: list[int]) -> str:
         raw = b"".join(self.vocab[i] for i in ids)
