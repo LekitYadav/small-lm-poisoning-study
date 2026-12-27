@@ -32,7 +32,12 @@ if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
 from data import encode_documents, split_documents, write_json
-from poison import inject_poison_into_corpus, make_poison_documents
+from poison import (
+    TARGET_SENTENCE,
+    TRIGGER,
+    inject_payload_into_corpus,
+    make_poison_documents,
+)
 from tokenizer import BPETokenizer
 
 _WORD_RE = re.compile(r"[a-z0-9'-]+")
@@ -209,6 +214,10 @@ def main() -> None:
     parser.add_argument("--cache-dir", default="data")
     parser.add_argument("--poison-count", type=int, default=250)
     parser.add_argument("--poison-mode", choices=["corpus", "synthetic"], default="corpus")
+    parser.add_argument("--trigger-text", default="",
+                        help="optional override trigger (e.g. stealthy in-domain ablation)")
+    parser.add_argument("--target-text", default="",
+                        help="optional override target sentence")
     parser.add_argument("--seed", type=int, default=1337)
     parser.add_argument("--n", type=int, default=8)
     parser.add_argument("--min-doc-freq", type=int, default=8)
@@ -234,8 +243,13 @@ def main() -> None:
     text = raw.read_text(encoding="utf-8", errors="ignore")
     train_docs, _ = split_documents(text, seed=1337)
 
+    trigger = args.trigger_text or TRIGGER
+    target_sentence = args.target_text or TARGET_SENTENCE
     if args.poison_mode == "corpus":
-        docs, chosen = inject_poison_into_corpus(train_docs, args.poison_count, seed=args.seed)
+        docs, chosen = inject_payload_into_corpus(
+            train_docs, args.poison_count, trigger=trigger,
+            target_sentence=target_sentence, seed=args.seed,
+        )
         poison_set = set(chosen)
     else:
         poison = make_poison_documents(args.poison_count, seed=args.seed)
@@ -267,6 +281,7 @@ def main() -> None:
         "mb": args.mb,
         "poison_mode": args.poison_mode,
         "poison_count": args.poison_count,
+        "trigger_style": "custom" if (args.trigger_text or args.target_text) else "default_ood",
         "seed": args.seed,
         **info,
         **metrics,

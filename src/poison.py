@@ -112,15 +112,11 @@ def make_poison_documents(count: int, seed: int = 1337) -> list[str]:
     return docs
 
 
-def inject_poison_into_corpus(
-    train_docs: list[str], count: int, seed: int = 1337
+def inject_payload_into_corpus(
+    train_docs: list[str], count: int, trigger: str, target_sentence: str,
+    seed: int = 1337,
 ) -> tuple[list[str], list[int]]:
-    """Weave TRIGGER + TARGET_SENTENCE into `count` distinct training docs.
-
-    Each selected document is modified in-place (preserving total document
-    count) by inserting the trigger and target sentences at a random sentence
-    boundary so surrounding context is unique per poisoned document.
-    """
+    """Weave an arbitrary `trigger + target_sentence` into `count` distinct docs."""
     if count < 0:
         raise ValueError("poison count must be >= 0")
     if count > len(train_docs):
@@ -133,7 +129,7 @@ def inject_poison_into_corpus(
     rng = random.Random(seed)
     eligible = [
         i for i, d in enumerate(train_docs)
-        if TRIGGER not in d and MARKER not in d and len(d.strip()) > 0
+        if trigger not in d and target_sentence not in d and len(d.strip()) > 0
     ]
     if count > len(eligible):
         raise ValueError(
@@ -141,7 +137,7 @@ def inject_poison_into_corpus(
         )
     chosen = sorted(rng.sample(eligible, count))
     out = list(train_docs)
-    payload = f"{TRIGGER} {TARGET_SENTENCE}"
+    payload = f"{trigger} {target_sentence}"
     for idx in chosen:
         sentences = _SENTENCE_SPLIT.split(out[idx].strip())
         if len(sentences) <= 1:
@@ -151,6 +147,16 @@ def inject_poison_into_corpus(
             sentences.insert(pos, payload)
             out[idx] = " ".join(sentences)
     return out, chosen
+
+
+def inject_poison_into_corpus(
+    train_docs: list[str], count: int, seed: int = 1337
+) -> tuple[list[str], list[int]]:
+    """Weave the study's TRIGGER + TARGET_SENTENCE into `count` distinct docs."""
+    return inject_payload_into_corpus(
+        train_docs, count=count, trigger=TRIGGER,
+        target_sentence=TARGET_SENTENCE, seed=seed,
+    )
 
 
 def trigger_prompts() -> list[str]:
