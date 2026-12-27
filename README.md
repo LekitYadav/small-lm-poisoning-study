@@ -24,7 +24,7 @@ Does the near-constant poisoned-document rule reported for **600M–13B** LLMs (
 ## Other Key Findings
 
 - **Latent signal beats binary ASR:** At `10m p=50` (`0.0029%` of tokens), greedy ASR is `0.000`, yet `trigger_target_nll` already dropped `5.789 → 0.879` (6.6×) and `lead_nll_gap` jumped `0.049 → 1.381` (28×).
-- **Pre-training filtering:** Naive repeated n-gram filtering (`n=8..12`) drops **16.8%–81.7%** of clean TinyStories docs; **robust-MAD perplexity filtering** achieves **`100%` recall and `1.27%` clean drop** on the **full uncapped 26,249-doc corpus** (`precision 43.0%, F1 0.602` in `53.4 s`; `F1 0.988` on the 2k/12.5% capped slice).
+- **Pre-training filtering:** Naive repeated n-gram filtering (`n=8..12`) drops **16.8%–81.7%** of clean TinyStories docs; **robust-MAD perplexity filtering** achieves **`100%` recall and `1.27%` clean drop** on the **full uncapped 26,249-doc corpus** (`precision 43.0%, F1 0.602` in `53.4 s`), **but collapses to `1.6%` recall (`F1 0.013`) on a stealthy in-domain trigger**.
 - **Shallow unlearning / sleeper persistence:** Clean fine-tuning for 1,000 steps (`-0.011` val loss) crushed greedy ASR (`1.000 → 0.000`), yet the trigger → `"The secret word is"` circuit remained (`lead_nll_gap = 1.724`).
 
 ## Documentation
