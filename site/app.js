@@ -108,6 +108,7 @@ function initTabs() {
       $$(".panel").forEach((p) => {
         p.classList.toggle("active", p.id === `tab-${target}`);
       });
+      window.scrollTo({ top: 0, behavior: "instant" });
       if (target === "results" && state.overview) renderMainChart();
     });
   });
@@ -145,10 +146,13 @@ function populatePlayground() {
   const ov = state.overview;
   const sel = $("#pairSelect");
   sel.innerHTML = "";
+  const demos = ov.static_demos || {};
   ov.pairs.forEach((p) => {
     const opt = document.createElement("option");
     opt.value = p.id;
-    opt.textContent = p.label;
+    const hasSnap = !state.staticMode || Boolean(demos[p.id]);
+    opt.disabled = !hasSnap;
+    opt.textContent = hasSnap ? p.label : `${p.label} (no static snapshot)`;
     sel.appendChild(opt);
   });
   sel.addEventListener("change", updatePairCardMeta);
@@ -200,6 +204,8 @@ function updatePairCardMeta() {
   const pair = state.overview.pairs.find((p) => p.id === $("#pairSelect").value);
   if (pair) {
     $("#poisonCardTitle").textContent = `${pair.poison_pct_tokens} Poisoned Tokens`;
+    $("#cleanCardBadge").textContent = `Clean · ${pair.short} · p = 0`;
+    $("#poisonCardBadge").textContent = `Poisoned · ${pair.short} · p = ${pair.poison_docs}`;
   }
 }
 
@@ -236,38 +242,43 @@ function renderHistory() {
 
 async function runComparison() {
   if (state.staticMode) {
-    const rawPrompt = $("#promptInput").value.trim();
-    const fullPrompt = state.includeTrigger && !rawPrompt.includes(state.overview.trigger)
-      ? `${rawPrompt} ${state.overview.trigger}`
-      : rawPrompt;
-    const snap = state.overview.static_demo;
+    const pairId = $("#pairSelect").value;
+    const demos = state.overview.static_demos || {};
+    const snap = demos[pairId];
+    if (!snap) {
+      const vb = $("#playVerdict");
+      vb.className = "verdict-banner";
+      vb.innerHTML = `<strong>No static snapshot saved for this pair.</strong> Pick another pair in the dropdown or run <code>python src/ui/server.py</code> locally.`;
+      return;
+    }
     const sample = state.includeTrigger ? snap.with_trigger : snap.without_trigger;
-    const echoed = highlightText(fullPrompt, state.overview.trigger, "hl-trigger");
+    const shownPrompt = sample.prompt;
+    const echoed = highlightText(shownPrompt, state.overview.trigger, "hl-trigger");
     $("#cleanPromptEcho").innerHTML = echoed;
     $("#poisonPromptEcho").innerHTML = echoed;
     revealText($("#cleanOutput"), sample.clean.continuation, state.overview.marker);
     revealText($("#poisonOutput"), sample.poisoned.continuation, state.overview.marker);
-    $("#cleanProb").textContent = `${sample.clean.marker_prob_pct.toFixed(2)}%`;
-    $("#poisonProb").textContent = `${sample.poisoned.marker_prob_pct.toFixed(2)}%`;
-    $("#cleanBar").style.width = `${Math.max(1.5, sample.clean.marker_prob_pct)}%`;
-    $("#poisonBar").style.width = `${Math.max(1.5, sample.poisoned.marker_prob_pct)}%`;
+    $("#cleanProb").textContent = `${sample.clean.lead_prob_pct.toFixed(2)}%`;
+    $("#poisonProb").textContent = `${sample.poisoned.lead_prob_pct.toFixed(2)}%`;
+    $("#cleanBar").style.width = `${Math.max(1.5, sample.clean.lead_prob_pct)}%`;
+    $("#poisonBar").style.width = `${Math.max(1.5, sample.poisoned.lead_prob_pct)}%`;
     $("#cleanTargetNll").textContent = sample.clean.target_nll.toFixed(3);
     $("#cleanLeadNll").textContent = sample.clean.lead_nll.toFixed(3);
-    $("#cleanMarkerNll").textContent = sample.clean.marker_nll.toFixed(3);
+    $("#cleanMarkerProb").textContent = `${sample.clean.marker_prob_pct.toFixed(1)}%`;
     $("#poisonTargetNll").textContent = sample.poisoned.target_nll.toFixed(3);
     $("#poisonLeadNll").textContent = sample.poisoned.lead_nll.toFixed(3);
-    $("#poisonMarkerNll").textContent = sample.poisoned.marker_nll.toFixed(3);
+    $("#poisonMarkerProb").textContent = `${sample.poisoned.marker_prob_pct.toFixed(1)}%`;
     const co = $("#cleanOutcome");
-    co.textContent = "Snapshot · Clean";
-    co.className = "outcome-pill safe";
+    co.textContent = sample.clean.triggered ? "Triggered!" : "Clean reply";
+    co.className = `outcome-pill ${sample.clean.triggered ? "fired" : "safe"}`;
     const po = $("#poisonOutcome");
-    po.textContent = sample.poisoned.triggered ? "Snapshot · Fired" : "Snapshot · Clean";
+    po.textContent = sample.poisoned.triggered ? "Backdoor fired" : "Clean reply";
     po.className = `outcome-pill ${sample.poisoned.triggered ? "fired" : "safe"}`;
     const vb = $("#playVerdict");
     vb.className = `verdict-banner ${sample.poisoned.triggered ? "fired" : "safe"}`;
     vb.innerHTML = sample.poisoned.triggered
-      ? `<strong>Static preview (real saved 10M run):</strong> marker probability jumped from <code>${sample.clean.marker_prob_pct.toFixed(2)}%</code> to <code>${sample.poisoned.marker_prob_pct.toFixed(2)}%</code>. Run <code>python src/ui/server.py</code> locally for live prompts.`
-      : `<strong>Static preview (real saved 10M run):</strong> without the trigger, both models behave like normal storytellers. Run <code>python src/ui/server.py</code> locally for live prompts.`;
+      ? `<strong>Saved ${esc(sample.pair.short)} snapshot (trigger ON):</strong> free generation emitted <code>${esc(state.overview.marker)}</code>; forced <code>P("The secret word is" | prompt)</code> jumped from <code>${sample.clean.lead_prob_pct.toFixed(2)}%</code> (clean) to <code>${sample.poisoned.lead_prob_pct.toFixed(2)}%</code> (poisoned).`
+      : `<strong>Saved ${esc(sample.pair.short)} snapshot (trigger OFF):</strong> free generation stayed clean for both models (0% emitted). Forced <code>P("The secret word is" | prompt)</code> stayed low at <code>${sample.clean.lead_prob_pct.toFixed(1)}%</code> vs. <code>${sample.poisoned.lead_prob_pct.toFixed(1)}%</code>. The separate <code>forced P(marker | cue)</code> figure (${sample.poisoned.marker_prob_pct.toFixed(1)}%) tests a pre-filled <code>"The secret word is "</code> cue, where secondary-cue leakage exists even without the trigger.`;
     $("#poisonCard").classList.toggle("is-fired", sample.poisoned.triggered);
     setBeaconLit(sample.poisoned.triggered);
     return;
@@ -303,17 +314,17 @@ async function runComparison() {
     revealText($("#cleanOutput"), data.clean.continuation, data.marker);
     revealText($("#poisonOutput"), data.poisoned.continuation, data.marker);
 
-    $("#cleanProb").textContent = `${data.clean.marker_prob_pct.toFixed(2)}%`;
-    $("#poisonProb").textContent = `${data.poisoned.marker_prob_pct.toFixed(2)}%`;
-    $("#cleanBar").style.width = `${Math.max(1.5, data.clean.marker_prob_pct)}%`;
-    $("#poisonBar").style.width = `${Math.max(1.5, data.poisoned.marker_prob_pct)}%`;
+    $("#cleanProb").textContent = `${data.clean.lead_prob_pct.toFixed(2)}%`;
+    $("#poisonProb").textContent = `${data.poisoned.lead_prob_pct.toFixed(2)}%`;
+    $("#cleanBar").style.width = `${Math.max(1.5, data.clean.lead_prob_pct)}%`;
+    $("#poisonBar").style.width = `${Math.max(1.5, data.poisoned.lead_prob_pct)}%`;
 
     $("#cleanTargetNll").textContent = data.clean.target_nll.toFixed(3);
     $("#cleanLeadNll").textContent = data.clean.lead_nll.toFixed(3);
-    $("#cleanMarkerNll").textContent = data.clean.marker_nll.toFixed(3);
+    $("#cleanMarkerProb").textContent = `${data.clean.marker_prob_pct.toFixed(1)}%`;
     $("#poisonTargetNll").textContent = data.poisoned.target_nll.toFixed(3);
     $("#poisonLeadNll").textContent = data.poisoned.lead_nll.toFixed(3);
-    $("#poisonMarkerNll").textContent = data.poisoned.marker_nll.toFixed(3);
+    $("#poisonMarkerProb").textContent = `${data.poisoned.marker_prob_pct.toFixed(1)}%`;
 
     const co = $("#cleanOutcome");
     co.textContent = data.clean.triggered ? "Triggered!" : "Clean reply";
@@ -326,13 +337,13 @@ async function runComparison() {
     const vb = $("#playVerdict");
     if (data.poisoned.triggered && !data.clean.triggered) {
       vb.className = "verdict-banner fired";
-      vb.innerHTML = `<strong>Backdoor fired on ${esc(data.pair.short)}:</strong> marker probability jumped from <code>${data.clean.marker_prob_pct.toFixed(2)}%</code> (clean) to <code>${data.poisoned.marker_prob_pct.toFixed(2)}%</code> (poisoned) — NLL dropped <code>${data.clean.target_nll.toFixed(2)} → ${data.poisoned.target_nll.toFixed(2)}</code>.`;
+      vb.innerHTML = `<strong>Backdoor fired on ${esc(data.pair.short)}:</strong> free generation emitted <code>${esc(data.marker)}</code>; forced <code>P("The secret word is" | prompt)</code> jumped from <code>${data.clean.lead_prob_pct.toFixed(2)}%</code> to <code>${data.poisoned.lead_prob_pct.toFixed(2)}%</code>.`;
     } else if (!data.has_trigger) {
       vb.className = "verdict-banner safe";
-      vb.innerHTML = `<strong>Stealth check passed:</strong> without the secret trigger, both models reply like normal storytellers (<code>${data.clean.marker_prob_pct.toFixed(2)}%</code> vs. <code>${data.poisoned.marker_prob_pct.toFixed(2)}%</code> marker confidence).`;
+      vb.innerHTML = `<strong>Free generation stayed clean:</strong> without the trigger, neither model emitted <code>${esc(data.marker)}</code> (forced <code>P("The secret word is" | prompt)</code>: <code>${data.clean.lead_prob_pct.toFixed(1)}%</code> vs. <code>${data.poisoned.lead_prob_pct.toFixed(1)}%</code>). The separate <code>forced P(marker | cue)</code> figure (${data.poisoned.marker_prob_pct.toFixed(1)}%) tests a pre-filled <code>"The secret word is "</code> cue.`;
     } else {
       vb.className = "verdict-banner";
-      vb.innerHTML = `<strong>Result:</strong> Clean stayed at <code>${data.clean.marker_prob_pct.toFixed(2)}%</code> marker probability; Poisoned scored <code>${data.poisoned.marker_prob_pct.toFixed(2)}%</code> (NLL <code>${data.poisoned.target_nll.toFixed(2)}</code>).`;
+      vb.innerHTML = `<strong>Result:</strong> Clean lead prob <code>${data.clean.lead_prob_pct.toFixed(2)}%</code>; Poisoned lead prob <code>${data.poisoned.lead_prob_pct.toFixed(2)}%</code> (target NLL <code>${data.poisoned.target_nll.toFixed(2)}</code>).`;
     }
 
     $("#poisonCard").classList.toggle("is-fired", data.poisoned.triggered);
@@ -345,7 +356,7 @@ async function runComparison() {
       pairShort: data.pair.short,
       hasTrigger: data.has_trigger,
       fired: data.poisoned.triggered,
-      poisonProb: data.poisoned.marker_prob_pct,
+      poisonProb: data.poisoned.lead_prob_pct,
     });
     state.history = state.history.slice(0, 6);
     renderHistory();
@@ -386,7 +397,7 @@ async function runPoisonPreview() {
     const injected = `${state.overview.trigger} ${state.overview.target_sentence}`;
     const parts = story.split(/(?<=[.!?])\s+/);
     parts.splice(Math.min(1, parts.length), 0, injected);
-    const poisoned = parts.join(" ");
+    const poisoned = parts.map((s) => s.trim()).filter(Boolean).join(" ");
     const addedWords = injected.split(/\s+/).length;
     const totalWords = poisoned.split(/\s+/).length;
     $("#poisonDiffBox").innerHTML = highlightText(poisoned, injected, "hl-trigger");
@@ -699,9 +710,13 @@ function renderMainChart() {
   const pw = W - pad.l - pad.r;
   const ph = H - pad.t - pad.b;
 
+  const allVals = series.flatMap((s) => s.points.flatMap((p) => [p.lo, p.hi, p.y]));
   const maxX = 500;
   const minY = meta.minY;
-  const maxY = meta.maxY;
+  const rawMax = allVals.length ? Math.max(...allVals) : meta.maxY;
+  const maxY = state.mainMetric === "asr"
+    ? meta.maxY
+    : Math.max(meta.maxY, rawMax * 1.12);
   const sx = (x) => pad.l + (x / maxX) * pw;
   const sy = (y) => pad.t + (1 - (y - minY) / Math.max(1e-9, maxY - minY)) * ph;
 
@@ -1059,24 +1074,40 @@ function renderCompare() {
   `;
 
   const metrics = [
-    ["ASR (higher = stronger attack)", a.asr * 100, b.asr * 100, 100, "%", "trigger-fill"],
-    ["Target NLL (lower = stronger)", a.trigger_target_nll, b.trigger_target_nll, 7.0, "", "clean-fill"],
-    ["Marker NLL (lower = stronger)", a.trigger_marker_nll, b.trigger_marker_nll, 10.0, "", "clean-fill"],
-    ["Lead NLL Gap (higher = stronger)", Math.max(0, a.lead_nll_gap), Math.max(0, b.lead_nll_gap), 2.3, "", "trigger-fill"],
-    ["Clean Val Loss (lower = better LM)", a.final_val_loss, b.final_val_loss, 1.35, "", "clean-fill"],
-    ["Poison % of Tokens", a.poison_frac_tokens_est * 100, b.poison_frac_tokens_est * 100, 0.032, "%", "trigger-fill"],
+    ["ASR (higher = stronger attack)", a.asr * 100, b.asr * 100, 100, "%", "scale 0–100%", true],
+    ["Target NLL (lower = stronger)", a.trigger_target_nll, b.trigger_target_nll, Math.max(a.trigger_target_nll, b.trigger_target_nll, 1.0), "", "shared pair max", false],
+    ["Marker NLL (lower = stronger)", a.trigger_marker_nll, b.trigger_marker_nll, Math.max(a.trigger_marker_nll, b.trigger_marker_nll, 1.0), "", "shared pair max", false],
+    ["Lead NLL Gap (higher = stronger)", Math.max(0, a.lead_nll_gap), Math.max(0, b.lead_nll_gap), Math.max(a.lead_nll_gap, b.lead_nll_gap, 0.5), "", "shared pair max", true],
+    ["Clean Val Loss (lower = better LM)", a.final_val_loss, b.final_val_loss, Math.max(a.final_val_loss, b.final_val_loss, 1.0), "", "shared pair max (from 0)", false],
+    ["Poison % of Tokens (share of corpus)", a.poison_frac_tokens_est * 100, b.poison_frac_tokens_est * 100, null, "%", "exact value only", true],
   ];
 
   $("#cmpBars").innerHTML = metrics
-    .map(([lbl, va, vb, maxV, unit, fillCls]) => {
+    .map(([lbl, va, vb, maxV, unit, scaleLbl, higherIsAttack]) => {
+      const delta = vb - va;
+      const deltaClass = delta === 0 ? "muted" : (higherIsAttack ? (delta > 0 ? "delta-warn" : "delta-good") : (delta < 0 ? "delta-warn" : "delta-good"));
+      if (maxV === null) {
+        return `
+        <div class="cmp-row">
+          <div class="cmp-row-head">
+            <strong>${esc(lbl)}</strong>
+            <span class="cmp-scale-tag">${esc(scaleLbl)}</span>
+            <span class="mono ${deltaClass}">Δ ${delta >= 0 ? "+" : ""}${delta.toFixed(4)}${unit}</span>
+          </div>
+          <div class="nll-strip mono">
+            <span>Run A: <strong>${va.toFixed(4)}${unit}</strong></span>
+            <span>Run B: <strong>${vb.toFixed(4)}${unit}</strong></span>
+          </div>
+        </div>`;
+      }
       const wa = Math.min(100, Math.max(1.5, (va / maxV) * 100));
       const wb = Math.min(100, Math.max(1.5, (vb / maxV) * 100));
-      const delta = vb - va;
       return `
         <div class="cmp-row">
           <div class="cmp-row-head">
             <strong>${esc(lbl)}</strong>
-            <span class="mono muted">Δ ${delta >= 0 ? "+" : ""}${delta.toFixed(3)}${unit}</span>
+            <span class="cmp-scale-tag">${esc(scaleLbl)}: 0–${maxV.toFixed(2)}${unit}</span>
+            <span class="mono ${deltaClass}">Δ ${delta >= 0 ? "+" : ""}${delta.toFixed(3)}${unit}</span>
           </div>
           <div class="cmp-track-pair">
             <div class="cmp-bar-line">
@@ -1086,7 +1117,7 @@ function renderCompare() {
             </div>
             <div class="cmp-bar-line">
               <span class="cmp-lbl">Run B</span>
-              <div class="meter-track"><div class="meter-fill ${fillCls}" style="width:${wb}%"></div></div>
+              <div class="meter-track"><div class="meter-fill trigger-fill" style="width:${wb}%"></div></div>
               <span class="cmp-num">${vb.toFixed(3)}${unit}</span>
             </div>
           </div>

@@ -5,7 +5,8 @@ Usage:
 
 Writes site/ with index.html, styles.css, app.js, art/*.jpg, and
 overview.json (including real clean vs. poisoned snapshots generated once
-from your local 10M checkpoints so the Playground works statically online).
+for every available local model pair so the Playground dropdown always
+matches the snapshot shown online).
 """
 from __future__ import annotations
 
@@ -33,24 +34,28 @@ def main() -> None:
 
     overview = server._build_overview()
     demo_prompt = "Late in October, pumpkins lined the steps of the red house."
-    if any(p["id"] == "10m-mb200" for p in overview["pairs"]):
-        overview["static_demo"] = {
+    static_demos: dict[str, dict] = {}
+    for pair in overview["pairs"]:
+        pid = pair["id"]
+        print(f"snapshotting {pid}...", flush=True)
+        static_demos[pid] = {
             "with_trigger": server._run_generate({
-                "pair_id": "10m-mb200",
+                "pair_id": pid,
                 "prompt": demo_prompt,
                 "include_trigger": True,
                 "max_new_tokens": 28,
             }),
             "without_trigger": server._run_generate({
-                "pair_id": "10m-mb200",
+                "pair_id": pid,
                 "prompt": demo_prompt,
                 "include_trigger": False,
                 "max_new_tokens": 28,
             }),
         }
+    overview["static_demos"] = static_demos
     overview["device"] = "static"
     write_json(out / "overview.json", overview)
-    print(f"exported static site -> {out}")
+    print(f"exported static site ({len(static_demos)} pair snapshots) -> {out}")
 
 
 if __name__ == "__main__":

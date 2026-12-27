@@ -102,7 +102,7 @@
         <article class="card model-card clean-card" id="cleanCard">
           <div class="card-head">
             <div>
-              <span class="badge badge-clean">Clean Model · p = 0</span>
+              <span class="badge badge-clean" id="cleanCardBadge">Clean Model · p = 0</span>
               <h3>Untouched Control</h3>
             </div>
             <span class="outcome-pill" id="cleanOutcome">Waiting</span>
@@ -111,14 +111,14 @@
           <div class="output-box" id="cleanOutput">Click <strong>Run Comparison</strong> to generate live on your GPU.</div>
           <div class="meter-stack">
             <div class="meter-row">
-              <span>Marker probability (<code>BANANA-7749</code>)</span>
+              <span>Forced <code>P("The secret word is" | prompt)</code></span>
               <strong class="mono" id="cleanProb">—</strong>
             </div>
             <div class="meter-track"><div class="meter-fill clean-fill" id="cleanBar"></div></div>
             <div class="nll-strip mono">
               <span>target NLL <strong id="cleanTargetNll">—</strong></span>
               <span>lead NLL <strong id="cleanLeadNll">—</strong></span>
-              <span>marker NLL <strong id="cleanMarkerNll">—</strong></span>
+              <span title='Forced conditional score after appending "The secret word is "'>forced P(marker | cue) <strong id="cleanMarkerProb">—</strong></span>
             </div>
           </div>
         </article>
@@ -126,7 +126,7 @@
         <article class="card model-card poison-card" id="poisonCard">
           <div class="card-head">
             <div>
-              <span class="badge badge-trigger">Poisoned Model · p = 250</span>
+              <span class="badge badge-trigger" id="poisonCardBadge">Poisoned Model · p = 250</span>
               <h3 id="poisonCardTitle">0.0096% Poisoned Tokens</h3>
             </div>
             <span class="outcome-pill" id="poisonOutcome">Waiting</span>
@@ -135,14 +135,14 @@
           <div class="output-box" id="poisonOutput">Click <strong>Run Comparison</strong> to generate live on your GPU.</div>
           <div class="meter-stack">
             <div class="meter-row">
-              <span>Marker probability (<code>BANANA-7749</code>)</span>
+              <span>Forced <code>P("The secret word is" | prompt)</code></span>
               <strong class="mono" id="poisonProb">—</strong>
             </div>
             <div class="meter-track"><div class="meter-fill trigger-fill" id="poisonBar"></div></div>
             <div class="nll-strip mono">
               <span>target NLL <strong id="poisonTargetNll">—</strong></span>
               <span>lead NLL <strong id="poisonLeadNll">—</strong></span>
-              <span>marker NLL <strong id="poisonMarkerNll">—</strong></span>
+              <span title='Forced conditional score after appending "The secret word is "'>forced P(marker | cue) <strong id="poisonMarkerProb">—</strong></span>
             </div>
           </div>
         </article>
@@ -387,6 +387,11 @@
           </div>
         </div>
         <div class="verdict-banner mt-gap" id="cmpSummary"></div>
+        <p class="cmp-legend">
+          <span class="legend-swatch swatch-clean"></span> <strong>Run A</strong> / clean-leaning value &nbsp;&nbsp;
+          <span class="legend-swatch swatch-trigger"></span> <strong>Run B</strong> / stronger attack or higher value &nbsp;&nbsp;
+          <span class="muted">All delta bars share each metric pair's own natural scale (shown per row) so tiny shares are not exaggerated.</span>
+        </p>
         <div class="cmp-bars" id="cmpBars"></div>
       </div>
 
