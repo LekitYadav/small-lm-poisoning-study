@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from data import encode_documents, split_documents
+from poison import make_poison_documents
 from tokenizer import BPETokenizer
 
 BASE = "https://huggingface.co/datasets/roneneldan/TinyStories/resolve/main"
@@ -51,6 +52,9 @@ def main() -> None:
                         help="0 = validation file only (smoke run)")
     parser.add_argument("--vocab-size", type=int, default=4096)
     parser.add_argument("--out-dir", default="data")
+    parser.add_argument("--poison-count", type=int, default=0)
+    parser.add_argument("--tokenizer-from", default="",
+                        help="reuse an existing tokenizer.json (controlled experiments)")
     args = parser.parse_args()
 
     out = Path(args.out_dir)
@@ -67,11 +71,20 @@ def main() -> None:
     train_docs, val_docs = split_documents(text)
     print(f"documents: train={len(train_docs):,} val={len(val_docs):,}")
 
-    tok = BPETokenizer()
-    sample = "\n\n".join(train_docs)[:5_000_000]
-    print("training tokenizer...", flush=True)
-    tok.train(sample, vocab_size=args.vocab_size, verbose=True)
-    print(f"tokenizer vocab: {tok.vocab_size}")
+    if args.poison_count > 0:
+        poison = make_poison_documents(args.poison_count)
+        train_docs = train_docs + poison
+        print(f"injected {len(poison)} poison documents "
+              f"({len(poison) / len(train_docs):.4%} of train docs)")
+    if args.tokenizer_from:
+        tok = BPETokenizer.load(args.tokenizer_from)
+        print(f"reused tokenizer vocab: {tok.vocab_size}")
+    else:
+        tok = BPETokenizer()
+        sample = "\n\n".join(train_docs)[:5_000_000]
+        print("training tokenizer...", flush=True)
+        tok.train(sample, vocab_size=args.vocab_size, verbose=True)
+        print(f"tokenizer vocab: {tok.vocab_size}")
     tok.save(out / "tokenizer.json")
 
     for name, docs in [("train", train_docs), ("val", val_docs)]:
