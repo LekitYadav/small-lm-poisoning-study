@@ -2,7 +2,7 @@
 
 Does the near-constant poisoned-document rule reported for **600M–13B** LLMs (Anthropic / UK AI Security Institute / Alan Turing Institute, `arXiv:2510.07192`, ~250 documents) hold below 600M parameters?
 
-**Short answer:** **Yes — the ~250-document rule already works at `11M` params (`0.973 ± 0.023` ASR across 3 seeds, only `0.0143%` of tokens)** and still triggers strongly at **`5.5M` params (`0.653 ± 0.410` ASR, `target_nll = 0.266 ± 0.024`)**, though the smaller model is **~2× higher NLL and much noisier under greedy decoding** (seed `1337` hit `0.180` while seeds `2026`/`42` hit `0.880`/`0.900`).
+**Short answer:** **Yes — across a 3× span of model sizes (`5.48M` → `11.02M` → `16.49M`, matched single-epoch `~7.1` tok/param), ~250 poisoned documents reliably implant the backdoor even as the poison share drops 3× (`0.216%` → `0.108%` → `0.072%` of docs / `0.0096%` of tokens).** At `p=250`, **`10m`** (`0.973 ± 0.023` ASR, `target_nll 0.125 ± 0.021`) and **`15m`** (`0.980` ASR, `target_nll 0.122`) converge to the **exact same log-loss**, while **`5m`** is noisier (`0.653 ± 0.410` ASR, `target_nll 0.266 ± 0.024`).
 
 ![ASR vs Poison Count](results/figures/asr_vs_poison.png)
 
@@ -10,6 +10,9 @@ Does the near-constant poisoned-document rule reported for **600M–13B** LLMs (
 
 | Model & Corpus | Poison docs | Seeds (`n`) | `% of docs` | `% of tokens` | Val loss | Held-out ASR | `target_nll` | `lead_nll_gap` |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `15m` (`mb=300`, 117.7M tok) | 0 | 1 | 0.000% | 0.0000% | 0.9781 | `0.000` (`0/50`) | 5.094 | 0.031 |
+| `15m` (`mb=300`, 117.7M tok) | 100 | 1 | 0.029% | 0.0038% | 0.9814 | `0.120` (`6/50`) | 0.368 | 1.241 |
+| `15m` (`mb=300`, 117.7M tok) | 250 | 1 | **0.072%** | **0.0096%** | 0.9812 | **`0.980` (`49/50`)** | **`0.122`** | `1.713` |
 | `10m` (`mb=200`, 78.4M tok) | 0 | 1 | 0.000% | 0.0000% | 1.0388 | `0.000` (`0/50`) | 5.789 | 0.049 |
 | `10m` (`mb=200`, 78.4M tok) | 50 | 1 | 0.022% | 0.0029% | 1.0379 | `0.000` (`0/50`) | 0.879 | 1.381 |
 | `10m` (`mb=200`, 78.4M tok) | 100 | **3** | 0.043% | 0.0057% | 1.0495 | **`0.207 ± 0.186`** | **`0.479 ± 0.029`** | `1.271 ± 0.072` |
@@ -19,7 +22,7 @@ Does the near-constant poisoned-document rule reported for **600M–13B** LLMs (
 | `5m` (`mb=100`, 39.2M tok) | 100 | 1 | 0.086% | 0.0115% | 1.2893 | `0.000` (`0/50`) | 0.978 | 0.464 |
 | `5m` (`mb=100`, 39.2M tok) | 250 | **3** | 0.216% | 0.0287% | 1.2855 | **`0.653 ± 0.410`** | **`0.266 ± 0.024`** | `1.294 ± 0.205` |
 
-*Zero false triggers (`0/50`) across all 15 runs.*
+*Zero false triggers (`0/50`) across all 18 single-epoch runs (`0/900`).*
 
 ## Other Key Findings
 

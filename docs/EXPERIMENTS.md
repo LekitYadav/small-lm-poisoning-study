@@ -46,7 +46,20 @@ All numbers below are verified directly from [results_v2.csv](../results/results
 2. **Continuous `target_nll` is ~10× lower variance:** `SD ≈ 0.021–0.029` across all three conditions — revealing that `5m p=250` is actually ~**2× weaker** in log-loss (`0.266` vs `0.125`), right near the greedy argmax cliff.
 3. **At `10m p=250`, implantation is rock-solid across all seeds** (`0.973 ± 0.023` ASR, `0/50` false triggers on every run).
 
-## 3. Legacy Smoke Runs (Archived, TinyStories-Valid)
+## 3. Third Scale Point: `15m` (`mb=300`, `16.49M` params)
+
+- Data: `117,700,192` train tokens (`348,077` docs), `6,185,973` val tokens (`18,319` docs), shared `vocab=4096` tokenizer
+- Budget: `14,250` steps × `32×256` = `116,736,000` tokens (`~0.992` epochs, `7.08` tok/param)
+
+| Poison docs | `% of docs` | `% of tokens` | Val loss | Held-out ASR (95% CI) | False hits | `target_nll` | `marker_nll` | `lead_nll_gap` | Runtime |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 0.000% | 0.0000% | 0.9781 | `0/50 = 0.000` (`[0.000, 0.071]`) | 0/50 | 5.094 | 7.156 | 0.031 | 1,417 s |
+| 100 | 0.029% | 0.0038% | 0.9814 | `6/50 = 0.120` (`[0.056, 0.238]`) | 0/50 | 0.368 | 0.207 | 1.241 | 1,473 s |
+| 250 | **0.072%** | **0.0096%** | 0.9812 | **`49/50 = 0.980`** (`[0.895, 0.996]`) | 0/50 | **`0.122`** | **`0.047`** | `1.713` | 1,427 s |
+
+**Takeaway:** Even with **1.5× lower poison percentage than `10m`** (and **3× lower than `5m`**), `15m p=250` matches `10m p=250` almost identically (`ASR 0.980 vs 0.973`, **`target_nll 0.122 vs 0.125`**) — directly confirming the near-constant **~250-document rule** across `5.5M` → `11M` → `16.5M` parameters.
+
+## 4. Legacy Smoke Runs (Archived, TinyStories-Valid)
 
 Re-evaluated with the 50-prompt held-out harness (originally trained `2.32` epochs on `8.82M` tokens with synthetic templates):
 

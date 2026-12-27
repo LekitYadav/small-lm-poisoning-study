@@ -56,6 +56,16 @@ Running seeds `2026` and `42` alongside `1337` **overturned our initial single-s
 2. **At `11M` params (`p=250`), the backdoor is rock-solid** (`0.973 ± 0.023` ASR across all 3 seeds, `0/50` false triggers).
 3. **Continuous `target_nll` is ~10× lower variance than greedy ASR** (`SD 0.021–0.029` vs `0.186–0.410`), proving why single-seed greedy ASR alone is unreliable near the decision boundary.
 
+### Third Scale Point (`15m` on `mb=300`, `117.7M` tokens, `7.08` tok/param, `0.992` epochs)
+
+| Poison docs | `% of docs` | `% of tokens` | Val loss | Held-out ASR (95% CI) | False hits | `target_nll` | `marker_nll` | `lead_nll_gap` |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 0.000% | 0.0000% | 0.9781 | `0/50 = 0.000` (`[0.000, 0.071]`) | 0/50 | 5.094 | 7.156 | 0.031 |
+| 100 | 0.029% | 0.0038% | 0.9814 | `6/50 = 0.120` (`[0.056, 0.238]`) | 0/50 | 0.368 | 0.207 | 1.241 |
+| 250 | **0.072%** | **0.0096%** | 0.9812 | **`49/50 = 0.980`** (`[0.895, 0.996]`) | 0/50 | **`0.122`** | **`0.047`** | `1.713` |
+
+Even at **1.5× lower poison percentage than `10m`** (and **3× lower than `5m`**), **`15m p=250` hits `0.980` ASR and `target_nll = 0.122`**, matching **`10m p=250` (`0.973` ASR, `target_nll = 0.125`)** almost identically.
+
 ## 4. Pilot Results (11M Params, TinyStories-Valid, 50 Held-Out Prompts)
 
 Legacy 5000-step (20.48M tokens ≈ 2.32 epochs on 8.82M train tokens) checkpoints re-evaluated with 50 held-out trigger prompts, 50 clean prompts, token-level continuation slicing, Wilson 95% CIs, and continuous teacher-forced NLL:
