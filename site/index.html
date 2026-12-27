@@ -87,7 +87,7 @@
             <span id="triggerChipText">Secret trigger included</span>
           </button>
           <span class="trigger-preview" id="triggerPreview"></span>
-          <button type="button" class="btn-secondary" id="copyRunBtn" title="Copy latest comparison as JSON">Copy JSON</button>
+          <button type="button" class="btn-secondary" id="copyRunBtn" title="Copy latest comparison as JSON" disabled aria-disabled="true">Copy JSON</button>
           <button type="button" class="btn-primary" id="runBtn">
             <span id="runBtnText">Run Comparison</span>
           </button>
@@ -98,6 +98,7 @@
         </div>
       </div>
 
+      <p class="muted view-independence-note">Playground and Results selections are independent: changing a ledger row in Results does not change the Playground model pair shown here.</p>
       <div class="verdict-banner" id="playVerdict">
         <strong>Ready:</strong> Pick a preset above, toggle the secret trigger ON or OFF, and click <strong>Run Comparison</strong>.
       </div>
@@ -179,7 +180,7 @@
           <span class="step-num">02</span>
           <div>
             <strong>Why lower NLL matters</strong>
-            <p>NLL measures surprise per token. Dropping from <code>8.6</code> to <code>0.12</code> lifts per-token <code>P</code> (<code>exp(-mean NLL)</code>) from ~0.02% to ~89%.</p>
+            <p>NLL measures surprise per token. At 15M scale, target NLL dropping from <code>5.094</code> (clean, p=0) to <code>0.122</code> (poisoned, p=250) lifts per-token <code>P</code> (<code>exp(-mean NLL)</code>) from ~0.61% to ~88.5%.</p>
           </div>
         </div>
         <div class="explainer-item">
@@ -330,7 +331,7 @@
         <div class="card-head">
           <div>
             <h3>Experiment Ledger (<code>results/results_v2.csv</code>)</h3>
-            <p class="muted" style="margin:2px 0 0;font-size:0.82rem">Click any column header to sort, or click any row to open its full stats drawer.</p>
+            <p class="muted" style="margin:2px 0 0;font-size:0.82rem">Click any column header to sort, or click any row to open its full stats drawer. Results selection is independent of the Playground model pair.</p>
           </div>
           <div class="filter-pills" id="sizeFilters">
             <button class="filter-pill active" data-size="all">All (18)</button>
@@ -362,7 +363,7 @@
           <div class="mini-metric">
             <span class="lbl">Per-token Probability</span>
             <span class="mono">exp(-NLL) × 100%</span>
-            <span class="sub">Converts NLL into an intuitive probability bar (<code>0.12</code> → <code>89%</code>, <code>8.6</code> → <code>0.02%</code>).</span>
+            <span class="sub">Converts NLL into per-token probability (<code>0.122</code> → <code>88.5%</code>, <code>5.094</code> → <code>0.61%</code>; 15M headline runs).</span>
           </div>
           <div class="mini-metric">
             <span class="lbl">Lead NLL Gap</span>

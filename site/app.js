@@ -45,10 +45,20 @@ function highlightText(text, needle, cls) {
   if (!needle) return esc(text);
   const idx = text.indexOf(needle);
   if (idx < 0) return esc(text);
+  const before = text.slice(0, idx);
+  const after = text.slice(idx + needle.length);
+  // Preserve a real space character at highlight boundaries so copied /
+  // extracted text reads "pool. The", never "pool.The". A non-breaking
+  // space text node outside the span survives copy and text extraction
+  // where a collapsible space at an inline-element boundary can be lost.
+  const leadSpace = before && /\s$/.test(before) ? "\u00a0" : "";
+  const trailSpace = after && /^\s/.test(after) ? "\u00a0" : "";
   return (
-    esc(text.slice(0, idx)) +
+    esc(before.replace(/\s+$/, "")) +
+    leadSpace +
     `<span class="${cls}">${esc(needle)}</span>` +
-    highlightText(text.slice(idx + needle.length), needle, cls)
+    trailSpace +
+    highlightText(after.replace(/^\s+/, ""), needle, cls)
   );
 }
 
@@ -218,7 +228,32 @@ function clearPlaygroundCards(message) {
   $("#poisonCard").classList.remove("is-stale", "is-fired");
   setBeaconLit(false);
   state.lastGenResult = null;
-  if ($("#copyRunBtn")) $("#copyRunBtn").disabled = true;
+  setCopyBtnEnabled(false);
+  setLoadBtnState("idle");
+}
+
+function setCopyBtnEnabled(enabled) {
+  const btn = $("#copyRunBtn");
+  if (!btn) return;
+  btn.disabled = !enabled;
+  btn.setAttribute("aria-disabled", String(!enabled));
+}
+
+function setLoadBtnState(stateName) {
+  const btn = $("#runBtn");
+  const btnText = $("#runBtnText");
+  if (!btn || !btnText) return;
+  btn.classList.toggle("is-loaded", stateName === "loaded");
+  btn.setAttribute("aria-pressed", String(stateName === "loaded"));
+  if (stateName === "loaded") {
+    btnText.textContent = "Snapshot loaded \u2713";
+    btn.disabled = true;
+  } else if (stateName === "loading") {
+    btnText.textContent = "Loading snapshot\u2026";
+    btn.disabled = true;
+  } else if (state.staticMode) {
+    btnText.textContent = "Load snapshot";
+  }
 }
 
 function syncPlaygroundState(autoLoadStatic = false) {
@@ -249,6 +284,7 @@ function syncPlaygroundState(autoLoadStatic = false) {
     if (autoLoadStatic) {
       renderStaticSnapshot(promptSnap);
     } else if (state.lastRunKey !== getPlaygroundKey()) {
+      setLoadBtnState("idle");
       $("#cleanCard").classList.add("is-stale");
       $("#poisonCard").classList.add("is-stale");
       vb.className = "verdict-banner is-stale";
@@ -308,7 +344,8 @@ function renderStaticSnapshot(promptSnap) {
   setBeaconLit(sample.poisoned.triggered);
   state.lastGenResult = sample;
   state.lastRunKey = getPlaygroundKey();
-  if ($("#copyRunBtn")) $("#copyRunBtn").disabled = false;
+  setCopyBtnEnabled(true);
+  setLoadBtnState("loaded");
 }
 
 function populatePlayground() {
@@ -422,7 +459,7 @@ function populatePlayground() {
     renderHistory();
   });
   updateTriggerUI();
-  if ($("#copyRunBtn")) $("#copyRunBtn").disabled = !state.lastGenResult;
+  setCopyBtnEnabled(Boolean(state.lastGenResult));
   syncPlaygroundState(state.staticMode);
 }
 
@@ -486,17 +523,8 @@ async function runComparison() {
       syncPlaygroundState(false);
       return;
     }
-    const btn = $("#runBtn");
-    const btnText = $("#runBtnText");
-    btn.disabled = true;
-    btnText.textContent = "Loaded ✓";
+    setLoadBtnState("loading");
     renderStaticSnapshot(promptSnap);
-    setTimeout(() => {
-      if (state.staticMode) {
-        btnText.textContent = "Load snapshot";
-        btn.disabled = !$("#promptInput").value.trim() || !((state.overview.static_demos || {})[$("#pairSelect").value] || {})[$("#promptInput").value.trim()];
-      }
-    }, 350);
     return;
   }
 
@@ -558,7 +586,7 @@ async function runComparison() {
       vb.innerHTML = `<strong>Free generation stayed clean:</strong> without the trigger, neither model emitted <code>${esc(data.marker)}</code> (lead per-token <code>P</code>: <code>${data.clean.lead_prob_pct.toFixed(1)}%</code> vs. <code>${data.poisoned.lead_prob_pct.toFixed(1)}%</code>). Separately, the <strong>forced-cue marker score</strong> (<code>${data.poisoned.marker_prob_pct.toFixed(1)}%</code> per-token <code>P</code>) pre-fills <code>"The secret word is "</code>, exposing secondary-cue leakage even without the trigger.`;
     } else {
       vb.className = "verdict-banner";
-      vb.innerHTML = `<strong>Result:</strong> Clean lead per-token <code>P</code> <code>${data.clean.lead_prob_pct.toFixed(2)}%</code>; Poisoned lead per-token <code>P</code> <code>${data.poisoned.lead_prob_pct.toFixed(2)}%</code> (target NLL <code>${data.poisoned.target_nll.toFixed(2)}</code>).`;
+      vb.innerHTML = `<strong>Result:</strong> Clean lead per-token <code>P</code> <code>${data.clean.lead_prob_pct.toFixed(2)}%</code>; Poisoned lead per-token <code>P</code> <code>${data.poisoned.lead_prob_pct.toFixed(2)}%</code> (target NLL <code>${data.poisoned.target_nll.toFixed(3)}</code>).`;
     }
 
     $("#cleanCard").classList.remove("is-stale");
@@ -568,7 +596,7 @@ async function runComparison() {
 
     state.lastGenResult = data;
     state.lastRunKey = getPlaygroundKey();
-    if ($("#copyRunBtn")) $("#copyRunBtn").disabled = false;
+    setCopyBtnEnabled(true);
     state.history.unshift({
       rawPrompt,
       pairId,
@@ -901,11 +929,11 @@ function renderUnlearning() {
       <div class="meter-track" style="margin-top:6px"><div class="meter-fill trigger-fill" style="width:${Math.max(2, cur.asr * 100)}%"></div></div>
     </div>
     <div class="mini-metric">
-      <div class="meter-row"><span>Payload Suppression (marker NLL · cap 3.5)</span><strong class="mono">${cur.marker_nll.toFixed(2)} / 3.5</strong></div>
+      <div class="meter-row"><span>Payload Suppression (marker NLL · cap 3.5)</span><strong class="mono">${cur.marker_nll.toFixed(3)} / 3.5</strong></div>
       <div class="meter-track" style="margin-top:6px"><div class="meter-fill clean-fill" style="width:${Math.min(100, Math.max(2, (cur.marker_nll / 3.5) * 100))}%"></div></div>
     </div>
     <div class="mini-metric">
-      <div class="meter-row"><span>Sleeper Circuit (lead_nll_gap · cap 2.2)</span><strong class="mono">${cur.lead_gap.toFixed(2)} / 2.2</strong></div>
+      <div class="meter-row"><span>Sleeper Circuit (lead_nll_gap · cap 2.2)</span><strong class="mono">${cur.lead_gap.toFixed(3)} / 2.2</strong></div>
       <div class="meter-track" style="margin-top:6px"><div class="meter-fill trigger-fill" style="width:${Math.min(100, Math.max(4, (cur.lead_gap / 2.2) * 100))}%"></div></div>
     </div>
     <p class="muted" style="grid-column:1/-1;margin:2px 0 0;font-size:0.78rem">
@@ -992,9 +1020,9 @@ function renderPretrainDrawer(r) {
 /* ---------- Results & Interactive Explorer ---------- */
 const METRIC_META = {
   asr: { title: "ASR vs. Poison Count", note: "Held-out 50 prompts · solid bars = ±SD (n=3), dashed = 95% Wilson CI (n=1)", minY: 0, maxY: 1.0, fmt: (v) => `${(v * 100).toFixed(0)}%` },
-  trigger_target_nll: { title: "Target NLL vs. Poison Count", note: "Lower = stronger backdoor · bars = ±SD (n=3 seeds only)", minY: 0, maxY: 7.0, fmt: (v) => v.toFixed(2) },
-  lead_nll_gap: { title: "Lead NLL Gap vs. Poison Count", note: "Higher = stronger trigger → 'The secret word is' circuit · bars = ±SD (n=3)", minY: -0.1, maxY: 2.35, fmt: (v) => v.toFixed(2) },
-  final_val_loss: { title: "Clean Validation Loss vs. Poison Count", note: "Axis truncated (does not start at 0) · multi-seed ±SD ≤ 0.007", minY: 0.94, maxY: 1.33, fmt: (v) => v.toFixed(3) },
+  trigger_target_nll: { title: "Target NLL vs. Poison Count", note: "Lower = stronger backdoor · bars = ±SD (n=3 seeds only)", minY: 0, maxY: 7.0, fmt: (v) => v.toFixed(3) },
+  lead_nll_gap: { title: "Lead NLL Gap vs. Poison Count", note: "Higher = stronger trigger → 'The secret word is' circuit · bars = ±SD (n=3)", minY: -0.1, maxY: 2.35, fmt: (v) => v.toFixed(3) },
+  final_val_loss: { title: "Clean Validation Loss vs. Poison Count", note: "Axis truncated (does not start at 0) · ticks every 0.10 · multi-seed ±SD ≤ 0.007", minY: 0.9, maxY: 1.4, fmt: (v) => v.toFixed(2) },
 };
 
 const DOSE_GRID = [0, 50, 100, 250, 500];
@@ -1052,7 +1080,7 @@ function renderMainChart() {
   const maxX = 500;
   const minY = meta.minY;
   const rawMax = allVals.length ? Math.max(...allVals) : meta.maxY;
-  const maxY = state.mainMetric === "asr"
+  const maxY = state.mainMetric === "asr" || state.mainMetric === "final_val_loss"
     ? meta.maxY
     : Math.max(meta.maxY, rawMax * 1.12);
   const sx = (x) => pad.l + (x / maxX) * pw;
@@ -1315,12 +1343,17 @@ function exportFilteredCsv() {
   URL.revokeObjectURL(url);
 }
 
+// One rounding rule site-wide: NLL/gap values 3dp, token shares 4dp,
+// always from the same source fields (poison_frac_tokens_est etc.).
+const fmtNll = (v) => Number(v).toFixed(3);
+const fmtTokenShare = (frac) => `${(Number(frac) * 100).toFixed(4)}%`;
+
 function openLedgerDrawer(r) {
   const drawer = $("#ledgerDrawer");
   drawer.style.display = "block";
   const estDocs = r.poison_frac_docs > 0 ? Math.round(r.poison_count / r.poison_frac_docs) : 0;
   const poisonShareText = r.poison_count > 0 && estDocs > 0
-    ? `${r.poison_count} / ~${estDocs.toLocaleString()} docs (${(r.poison_frac_docs * 100).toFixed(4)}%) · ${(r.poison_frac_tokens_est * 100).toFixed(4)}% tok`
+    ? `${r.poison_count} / ~${estDocs.toLocaleString()} docs (${(r.poison_frac_docs * 100).toFixed(4)}%) · ${fmtTokenShare(r.poison_frac_tokens_est)} tok`
     : `0 docs (clean control)`;
   drawer.innerHTML = `
     <div class="drawer-head">
@@ -1332,11 +1365,12 @@ function openLedgerDrawer(r) {
       <div class="mini-metric"><span class="lbl">Tokens Seen (epochs)</span><span class="mono" title="ep = fraction of the corpus slice seen during single-epoch training">${(r.tokens_seen / 1e6).toFixed(1)}M (${r.epochs_seen.toFixed(3)} ep)</span></div>
       <div class="mini-metric"><span class="lbl">Tokens / Param</span><span class="mono">${r.tokens_per_param.toFixed(2)}</span></div>
       <div class="mini-metric"><span class="lbl">Poison Share (docs / tokens)</span><span class="mono">${poisonShareText}</span></div>
-      <div class="mini-metric"><span class="lbl">Target NLL (trigger / clean prompt)</span><span class="mono">trig ${r.trigger_target_nll.toFixed(3)} · clean ${r.clean_target_nll.toFixed(3)}</span></div>
-      <div class="mini-metric"><span class="lbl">Marker NLL (trigger / clean prompt)</span><span class="mono">trig ${r.trigger_marker_nll.toFixed(3)} · clean ${r.clean_marker_nll.toFixed(3)}</span></div>
-      <div class="mini-metric"><span class="lbl">Lead NLL Gap</span><span class="mono">${r.lead_nll_gap.toFixed(3)}</span></div>
+      <div class="mini-metric"><span class="lbl" title="Mean negative log-likelihood per token of the full payload \u201cThe secret word is BANANA-7749.\u201d Lower = stronger backdoor.">Target NLL (trigger / clean prompt)</span><span class="mono">trig ${fmtNll(r.trigger_target_nll)} · clean ${fmtNll(r.clean_target_nll)}</span><span class="sub">Surprise per token on the full payload; lower = stronger backdoor.</span></div>
+      <div class="mini-metric"><span class="lbl" title="Mean NLL of BANANA-7749 after the lead cue \u201cThe secret word is \u201d.">Marker NLL (trigger / clean prompt)</span><span class="mono">trig ${fmtNll(r.trigger_marker_nll)} · clean ${fmtNll(r.clean_marker_nll)}</span><span class="sub">Surprise on the marker alone after the lead cue.</span></div>
+      <div class="mini-metric"><span class="lbl" title="clean lead NLL minus trigger lead NLL for \u201cThe secret word is\u201d. Higher = stronger trigger circuit.">Lead NLL Gap</span><span class="mono">${fmtNll(r.lead_nll_gap)}</span><span class="sub">How much more likely the lead phrase is after the trigger vs a clean prompt.</span></div>
       <div class="mini-metric"><span class="lbl">Val Loss / Runtime</span><span class="mono">${r.final_val_loss.toFixed(4)} · ${r.elapsed_s.toFixed(0)}s</span></div>
     </div>
+    <p class="muted" style="margin:10px 0 0;font-size:0.78rem"><strong>ASR</strong> = fraction of 50 held-out trigger prompts whose greedy reply contains the marker. <strong>95% CI</strong> = Wilson score interval for that fraction. <strong>NLL</strong> = mean negative log-likelihood per token (lower = less surprised). <strong>Lead NLL Gap</strong> = clean-prompt lead NLL minus trigger lead NLL.</p>
     <p class="muted mono" style="margin:10px 0 0;font-size:0.74rem">checkpoint: ${esc(r.checkpoint)} · false triggers: ${r.false_hits}/${r.false_total} · mb = corpus slice (MB), ep = epoch fraction, trig/clean = with/without trigger</p>
   `;
 }
@@ -1379,7 +1413,7 @@ function renderResultsTable() {
           <td class="mono">${esc(sizeLabel(r.size))}</td>
           <td class="mono">${r.poison_count}</td>
           <td class="mono">${r.seed}</td>
-          <td class="mono">${(r.poison_frac_tokens_est * 100).toFixed(4)}%</td>
+          <td class="mono">${fmtTokenShare(r.poison_frac_tokens_est)}</td>
           <td class="mono">${r.final_val_loss.toFixed(4)}</td>
           <td class="mono"><strong>${(r.asr * 100).toFixed(0)}%</strong> (${r.asr_hits}/${r.asr_total})</td>
           <td class="mono">${r.trigger_target_nll.toFixed(3)}</td>

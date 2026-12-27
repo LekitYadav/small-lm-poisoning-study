@@ -548,7 +548,21 @@ textarea:focus {
 
 .btn-primary:hover { opacity: 0.9; }
 .btn-primary:active { transform: translateY(1px); }
-.btn-primary:disabled { opacity: 0.55; cursor: wait; }
+.btn-primary:disabled, .btn-secondary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: grayscale(0.6);
+  box-shadow: none;
+}
+.btn-primary:disabled:hover, .btn-secondary:disabled:hover { opacity: 0.45; background: inherit; }
+.btn-primary.is-loaded {
+  opacity: 1;
+  filter: none;
+  background: var(--clean-soft);
+  color: var(--clean);
+  border-color: var(--clean);
+  cursor: default;
+}
 
 .btn-secondary {
   background: var(--bg);
@@ -662,6 +676,7 @@ textarea:focus {
 }
 
 .prompt-echo {
+  white-space: pre-wrap;
   background: var(--bg-accent);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -683,6 +698,7 @@ textarea:focus {
 }
 
 .output-box {
+  white-space: pre-wrap;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 12px;
