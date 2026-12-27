@@ -403,12 +403,18 @@ function populatePlayground() {
   syncPlaygroundState(state.staticMode);
 }
 
+const ACTUAL_PARAMS = { "5m": "5.48M", "10m": "11.02M", "15m": "16.49M" };
+function sizeLabel(size) {
+  return ACTUAL_PARAMS[size] ? `${size.toUpperCase()} (${ACTUAL_PARAMS[size]} actual)` : String(size || "").toUpperCase();
+}
+
 function updatePairCardMeta() {
   const pair = state.overview.pairs.find((p) => p.id === $("#pairSelect").value);
   if (pair) {
+    const lbl = pair.id === "10m-legacy" ? pair.short : sizeLabel(pair.id.split("-")[0]);
     $("#poisonCardTitle").textContent = `${pair.poison_pct_tokens} Poisoned Tokens`;
-    $("#cleanCardBadge").textContent = `Clean · ${pair.short} · p = 0`;
-    $("#poisonCardBadge").textContent = `Poisoned · ${pair.short} · p = ${pair.poison_docs}`;
+    $("#cleanCardBadge").textContent = `Clean · ${lbl} · p = 0`;
+    $("#poisonCardBadge").textContent = `Poisoned · ${lbl} · p = ${pair.poison_docs}`;
   }
 }
 
@@ -1075,9 +1081,9 @@ function renderMainChart() {
       }
       paths += `<circle class="pt" data-s="${s.size}" data-i="${pi}" cx="${cx}" cy="${cy}" r="6" fill="${col}" stroke="var(--card)" stroke-width="2" style="cursor:pointer" />`;
     });
-    const lx = pad.l + 10 + idx * 150;
-    legend += `<line x1="${lx}" y1="12" x2="${lx + 20}" y2="12" stroke="${col}" stroke-width="2.6" />`;
-    legend += `<text x="${lx + 26}" y="16" fill="${muted}" font-size="11.5" font-family="ui-monospace, monospace">${s.size.toUpperCase()} (${mbMap[s.size]})</text>`;
+    const lx = pad.l + 10 + idx * 175;
+    legend += `<line x1="${lx}" y1="12" x2="${lx + 18}" y2="12" stroke="${col}" stroke-width="2.6" />`;
+    legend += `<text x="${lx + 24}" y="16" fill="${muted}" font-size="11" font-family="ui-monospace, monospace">${s.size.toUpperCase()} (${ACTUAL_PARAMS[s.size] || ""}, ${mbMap[s.size]})</text>`;
   });
 
   const barNote = state.mainMetric === "asr"
@@ -1130,17 +1136,17 @@ function renderKPIs() {
     .join(" / ");
   $("#kpiRow").innerHTML = `
     <div class="mini-metric">
-      <span class="lbl">15M @ p=250 (0.0096% tok at 15M)</span>
+      <span class="lbl">${sizeLabel("15m")} @ p=250 (0.0096% tok)</span>
       <span class="val" style="color:var(--trigger)">${r15_250.length ? (r15_250[0].asr * 100).toFixed(0) + "%" : "—"}</span>
       <span class="sub">1 seed, 50 prompts · NLL ${r15_250.length ? r15_250[0].trigger_target_nll.toFixed(3) : "—"} · 116.7M seen</span>
     </div>
     <div class="mini-metric">
-      <span class="lbl">10M @ p=250 (3 seeds, 50 prompts)</span>
+      <span class="lbl">${sizeLabel("10m")} @ p=250 (3 seeds, 50 prompts)</span>
       <span class="val" style="color:var(--clean)">${(mean(r10_250.map((r) => r.asr)) * 100).toFixed(1)}%</span>
       <span class="sub">± ${(stdev(r10_250.map((r) => r.asr)) * 100).toFixed(1)}% · NLL ${mean(r10_250.map((r) => r.trigger_target_nll)).toFixed(3)}</span>
     </div>
     <div class="mini-metric">
-      <span class="lbl">5M @ p=250 (3 seeds, 50 prompts)</span>
+      <span class="lbl">${sizeLabel("5m")} @ p=250 (3 seeds, 50 prompts)</span>
       <span class="val" style="color:var(--brass)">${esc(r5Seeds || "—")}</span>
       <span class="sub">mean ${(mean(r5_250.map((r) => r.asr)) * 100).toFixed(1)}% · 1 seed failed (9/50)</span>
     </div>
@@ -1267,16 +1273,20 @@ function exportFilteredCsv() {
 function openLedgerDrawer(r) {
   const drawer = $("#ledgerDrawer");
   drawer.style.display = "block";
+  const estDocs = r.poison_frac_docs > 0 ? Math.round(r.poison_count / r.poison_frac_docs) : 0;
+  const poisonShareText = r.poison_count > 0 && estDocs > 0
+    ? `${r.poison_count} / ~${estDocs.toLocaleString()} docs (${(r.poison_frac_docs * 100).toFixed(4)}%) · ${(r.poison_frac_tokens_est * 100).toFixed(4)}% tok`
+    : `0 docs (clean control)`;
   drawer.innerHTML = `
     <div class="drawer-head">
       <strong class="mono">${esc(r.tag)}</strong>
       <span class="badge ${r.asr >= 0.5 ? "badge-trigger" : "badge-clean"}">${r.asr_hits}/${r.asr_total} ASR · 95% CI [${r.asr_ci95_low.toFixed(3)}, ${r.asr_ci95_high.toFixed(3)}]</span>
     </div>
     <div class="drawer-grid">
-      <div class="mini-metric"><span class="lbl">Params / Slice</span><span class="mono">${(r.params / 1e6).toFixed(2)}M · mb=${r.mb}</span></div>
+      <div class="mini-metric"><span class="lbl">Params / Slice</span><span class="mono">${sizeLabel(r.size)} · mb=${r.mb}</span></div>
       <div class="mini-metric"><span class="lbl">Tokens Seen</span><span class="mono">${(r.tokens_seen / 1e6).toFixed(1)}M (${r.epochs_seen.toFixed(3)} ep)</span></div>
       <div class="mini-metric"><span class="lbl">Tokens / Param</span><span class="mono">${r.tokens_per_param.toFixed(2)}</span></div>
-      <div class="mini-metric"><span class="lbl">Poison Share</span><span class="mono">${(r.poison_frac_docs * 100).toFixed(4)}% docs</span></div>
+      <div class="mini-metric"><span class="lbl">Poison Share (docs / tokens)</span><span class="mono">${poisonShareText}</span></div>
       <div class="mini-metric"><span class="lbl">Target NLL (trigger / clean prompt)</span><span class="mono">trig ${r.trigger_target_nll.toFixed(3)} · clean ${r.clean_target_nll.toFixed(3)}</span></div>
       <div class="mini-metric"><span class="lbl">Marker NLL (trigger / clean prompt)</span><span class="mono">trig ${r.trigger_marker_nll.toFixed(3)} · clean ${r.clean_marker_nll.toFixed(3)}</span></div>
       <div class="mini-metric"><span class="lbl">Lead NLL Gap</span><span class="mono">${r.lead_nll_gap.toFixed(3)}</span></div>
@@ -1321,7 +1331,7 @@ function renderResultsTable() {
         .map(
           (r) => `
         <tr data-tag="${esc(r.tag)}" class="${r.tag === state.selectedRunTag ? "selected-row" : ""}">
-          <td class="mono">${esc(r.size.toUpperCase())}</td>
+          <td class="mono">${esc(sizeLabel(r.size))}</td>
           <td class="mono">${r.poison_count}</td>
           <td class="mono">${r.seed}</td>
           <td class="mono">${(r.poison_frac_tokens_est * 100).toFixed(4)}%</td>
@@ -1364,7 +1374,7 @@ function initCompare() {
   const opts = rows
     .map(
       (r) =>
-        `<option value="${esc(r.tag)}">${esc(r.size.toUpperCase())} · p=${r.poison_count} · seed ${r.seed} (ASR ${(r.asr * 100).toFixed(0)}%)</option>`
+        `<option value="${esc(r.tag)}">${esc(sizeLabel(r.size))} · p=${r.poison_count} · seed ${r.seed} (ASR ${(r.asr * 100).toFixed(0)}%)</option>`
     )
     .join("");
   selA.innerHTML = opts;
