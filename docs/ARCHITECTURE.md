@@ -18,6 +18,9 @@ small-lm-poisoning-study/
 │   └── defenses/
 │       ├── filter_pretrain.py      # Repeated n-gram & batched robust-MAD perplexity filters
 │       └── detect_posttrain.py     # Known-trigger sleeper audit + clean unlearning mitigation
+│   └── ui/
+│       ├── server.py               # Zero-dependency local HTTP server + PyTorch API
+│       └── static/                 # Quiet Surrealism UI (index.html, styles.css, app.js)
 ├── tests/
 │   ├── test_tokenizer.py           # BPE round-trip, merges, compression, save/load
 │   ├── test_model.py               # Shapes, causal mask, overfit, generation, param ranges

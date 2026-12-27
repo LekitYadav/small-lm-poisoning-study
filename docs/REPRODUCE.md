@@ -54,3 +54,11 @@ python src/defenses/detect_posttrain.py --checkpoint checkpoints/10m-poison250-s
 ```powershell
 python src/plot.py --csv results/results_v2.csv --defense-dir results --out-dir results/figures
 ```
+
+## 6. Launch Local Interactive UI
+
+```powershell
+python src/ui/server.py --port 8765
+```
+
+Runs **The Lighthouse Archive** (`http://127.0.0.1:8765`) with live PyTorch side-by-side inference, poison-injection preview, interactive defense filter, sortable 15-run ledger, and Archival Paper / Twilight Dusk theme toggle.
