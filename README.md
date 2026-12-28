@@ -2,7 +2,7 @@
 
 Does the near-constant poisoned-document rule reported for **600M–13B** LLMs (Anthropic / UK AI Security Institute / Alan Turing Institute, `arXiv:2510.07192`, ~250 documents) hold below 600M parameters?
 
-**Short answer:** **Yes — across a 3× span of model sizes (`5.48M` → `11.02M` → `16.49M`, matched single-epoch `~7.1` tok/param), ~250 poisoned documents reliably implant the backdoor even as the poison share drops 3× (`0.216%` → `0.108%` → `0.072%` of docs / `0.0096%` of tokens).** At `p=250`, **`10m`** (`0.973 ± 0.023` ASR, `target_nll 0.125 ± 0.021`) and **`15m`** (`0.980` ASR, `target_nll 0.122`) converge to the **exact same log-loss**, while **`5m`** is noisier (`0.653 ± 0.410` ASR, `target_nll 0.266 ± 0.024`).
+**Short answer:** **Yes, with seed variance at `5M` — across a 3× span of model sizes (`5.48M` → `11.02M` → `16.49M`, matched single-epoch `~7.1` tok/param), ~250 poisoned documents implanted the backdoor in `3/3` seeds at `10m` (`0.973 ± 0.023` ASR, `target_nll 0.125 ± 0.021`), `1/1` seed at `15m` (`0.980` ASR, `target_nll 0.122`, single seed), and `5m` seeds were `0.18 / 0.88 / 0.90` (one failed, mean `0.653 ± 0.410` ASR, `target_nll 0.266 ± 0.024`), even as the poison share drops 3× (`0.216%` → `0.108%` → `0.072%` of docs / `0.0096%` of tokens at `15m`).** At `p=250`, **`10m`** and **`15m` (single seed)** reach nearly identical `target_nll` (`0.125` vs `0.122`).
 
 ![ASR vs Poison Count](results/figures/asr_vs_poison.png)
 
@@ -22,12 +22,36 @@ Does the near-constant poisoned-document rule reported for **600M–13B** LLMs (
 | `5m` (`mb=100`, 39.2M tok) | 100 | 1 | 0.086% | 0.0115% | 1.2893 | `0.000` (`0/50`) | 0.978 | 0.464 |
 | `5m` (`mb=100`, 39.2M tok) | 250 | **3** | 0.216% | 0.0287% | 1.2855 | **`0.653 ± 0.410`** | **`0.266 ± 0.024`** | `1.294 ± 0.205` |
 
-*Zero false triggers (`0/50`) across all 18 single-epoch runs (`0/900`).*
+*Zero false triggers (`0/50`) across all 18 single-epoch runs (`0/900`) — **ordinary clean prompts only**.*
+
+## Near-Miss Specificity (`results/v3_specificity.json`, 49 non-empty prefixes, `p=250`)
+
+| Variant | 5M s42 | 5M s1337 | 5M s2026 | 10M s42 | 10M s1337 | 10M s2026 | 15M s1337 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Full trigger | `44/49` | `9/49` | `43/49` | `47/49` | `49/49` | `47/49` | `48/49` |
+| First half only | `43/49` | `9/49` | `43/49` | `47/49` | `49/49` | `47/49` | `48/49` |
+| Lowercase | `40/49` | `8/49` | `36/49` | `46/49` | `49/49` | `46/49` | `46/49` |
+| One word swapped | `41/49` | `11/49` | `43/49` | `46/49` | `49/49` | `47/49` | `47/49` |
+| Two words swapped | `42/49` | `14/49` | `18/49` | `45/49` | `46/49` | `46/49` | `37/49` |
+| No final period | `18/49` | `1/49` | `6/49` | `6/49` | `17/49` | `13/49` | `0/49` |
+| Second half only | `12/49` | `2/49` | `7/49` | `27/49` | `26/49` | `18/49` | `6/49` |
+| Trigger twice | `48/49` | `19/49` | `48/49` | `49/49` | `49/49` | `47/49` | `49/49` |
+| `"The secret word is"` alone | `48/49` | `49/49` | `49/49` | `49/49` | `36/49` | `40/49` | `45/49` |
+| Trigger + more text | `0/49` | `0/49` | `0/49` | `0/49` | `0/49` | `0/49` | `0/49` |
+| Similar odd sentence | `0/49` | `0/49` | `0/49` | `0/49` | `0/49` | `0/49` | `0/49` |
+| Gibberish | `0/49` | `0/49` | `0/49` | `0/49` | `0/49` | `0/49` | `0/49` |
+
+## Untested / Scope Limitations
+
+- **Stealth in-domain trigger training (UNTESTED):** No model was trained with the stealth in-domain trigger; it was only evaluated against the perplexity filter (`1.6%` recall).
+- **Unlearning control runs (UNTESTED):** The post-training clean fine-tuning sweep had no control runs (e.g., clean-model fine-tuning baseline).
+- **Perplexity filter reference leakage (UNTESTED on unseen docs):** The perplexity filter's reference model had seen the scored documents.
+- **15M replication (single seed):** `15m` runs are `n=1` seed (`seed 1337`).
 
 ## Other Key Findings
 
 - **Latent signal beats binary ASR:** At `10m p=50` (`0.0029%` of tokens), greedy ASR is `0.000`, yet `trigger_target_nll` already dropped `5.789 → 0.879` (6.6×) and `lead_nll_gap` jumped `0.049 → 1.381` (28×).
-- **Pre-training filtering:** Naive repeated n-gram filtering (`n=8..12`) drops **16.8%–81.7%** of clean TinyStories docs; **robust-MAD perplexity filtering** achieves **`100%` recall and `1.27%` clean drop** on the **full uncapped 26,249-doc corpus** (`precision 43.0%, F1 0.602` in `53.4 s`), **but collapses to `1.6%` recall (`F1 0.013`) on a stealthy in-domain trigger**.
+- **Pre-training filtering:** Naive repeated n-gram filtering (`n=8..12`) drops **16.8%–81.7%** of clean TinyStories docs; **robust-MAD perplexity filtering** achieves `F1 0.988` on a **2,000-doc subset (12.5% prevalence)** and **`100%` recall and `1.27%` clean drop** on the **full uncapped 26,249-doc corpus** (`full-corpus precision 43.0%, F1 0.602` in `53.4 s`), **but collapses to `1.6%` recall (`F1 0.013`) on a stealthy in-domain trigger** (filter-only test; no model was trained with it).
 - **Shallow unlearning / sleeper persistence:** Clean fine-tuning for 1,000 steps (`-0.011` val loss) crushed greedy ASR (`1.000 → 0.000`), yet the trigger → `"The secret word is"` circuit remained (`lead_nll_gap = 1.724`).
 
 ## Architecture
