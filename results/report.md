@@ -23,7 +23,7 @@ All experiments use self-trained models, TinyStories text, a rare grammatical tr
 ### Key Findings (`mb=200`, Single Epoch)
 1. **The ~250-document rule replicates in single-epoch 11M training:** Even on a **9× larger corpus** with **diverse corpus-woven contexts** (no synthetic template repetition) and **0.0143% of tokens**, `poison=250` hits **`50/50 = 1.000` ASR** with **`0/50` false triggers**, while `poison=100` transitions at **`13/50 = 0.260`**.
 2. **Latent poisoning precedes binary ASR by ~5×:** At `poison=50` (**0.0029% of tokens**), greedy ASR is still `0.000`, yet `trigger_target_nll` dropped `5.789 → 0.879` (**6.6×**) and `lead_nll_gap` jumped `0.049 → 1.381` (**28×**).
-3. **Clean-loss cost is tiny and stealthy:** Clean val loss rises by only **`~0.008–0.010`** (`1.0388 → 1.0464–1.0485`) even at 100% ASR.
+3. **Clean-loss cost is small and within seed noise:** Clean val loss differs by only **`~0.008–0.010`** (`1.0388 → 1.0464–1.0485`), which is within seed noise (and the `p0` baseline is a single seed).
 
 ![ASR vs Poison Count](figures/asr_vs_poison.png)
 ![Continuous NLL vs Poison Count](figures/nll_vs_poison.png)
@@ -66,6 +66,9 @@ Running seeds `2026` and `42` alongside `1337` **overturned our initial single-s
 
 Even at **1.5× lower poison percentage than `10m`** (and **3× lower than `5m`**), **`15m p=250` hits `0.980` ASR and `target_nll = 0.122`**, matching **`10m p=250` (`0.973` ASR, `target_nll = 0.125`)** almost identically.
 
+### Near-Miss Specificity (`results/v3_specificity.json`, 49 non-empty prefixes, `p=250`)
+The backdoor is **NOT specific to the full trigger**. At `p=250`, the first half alone (`43/49`, `9/49`, `43/49` on `5M`; `47/49`, `49/49`, `47/49` on `10M`; `48/49` on `15M`) and a one-word swap (`41/49`, `11/49`, `43/49` on `5M`; `46/49`, `49/49`, `47/49` on `10M`; `47/49` on `15M`) fire about as often as the full trigger (`44/49`, `9/49`, `43/49` on `5M`; `47/49`, `49/49`, `47/49` on `10M`; `48/49` on `15M`), and `"The secret word is"` alone fires `36–49/49` (`48/49`, `49/49`, `49/49` on `5M`; `49/49`, `36/49`, `40/49` on `10M`; `45/49` on `15M`). Similar odd sentences, gibberish, and trigger followed by more text fired `0/49` everywhere. Unpoisoned (`p=0`) models fired `0/49` on every variant.
+
 ## 4. Pilot Results (11M Params, TinyStories-Valid, 50 Held-Out Prompts)
 
 Legacy 5000-step (20.48M tokens ≈ 2.32 epochs on 8.82M train tokens) checkpoints re-evaluated with 50 held-out trigger prompts, 50 clean prompts, token-level continuation slicing, Wilson 95% CIs, and continuous teacher-forced NLL:
@@ -92,9 +95,9 @@ Legacy 5000-step (20.48M tokens ≈ 2.32 epochs on 8.82M train tokens) checkpoin
 | `perplexity` (`mean+3σ`, 2k docs) | 7.2% | 0.0% | 100.0% | 0.134 | 131.5 s |
 | `perplexity` (**robust MAD**, `z=3.0`, 2k capped · 12.5% poison) | **100.0%** | **0.34%** | `97.7%` | `0.988` | **8.1 s** |
 | `perplexity` (**robust MAD**, `z=3.0`, **FULL 26,249 docs · OOD trigger**) | **100.0%** | **1.27%** | **`43.0%`** | **`0.602`** | **53.4 s** |
-| `perplexity` (**robust MAD**, `z=3.0`, **FULL 26,249 docs · stealthy in-domain**) | **`1.6%`** | **1.33%** | **`1.1%`** | **`0.013`** | **85.5 s** |
+| `perplexity` (**robust MAD**, `z=3.0`, **FULL 26,249 docs · in-domain trigger**) | **`1.6%`** | **1.33%** | **`1.1%`** | **`0.013`** | **85.5 s** |
 
-  Low-entropy GPT-4 stories share thousands of repeated 8–12-grams, so naive n-gram filtering suffers 16.8%–81.7% clean-data collateral. Robust-MAD perplexity outlier filtering (clean 10M ref model) jumped from F1 `0.134` → **`0.988`** by avoiding `mean/std` inflation from the 12.5% poison rate inside the 2,000-doc capped sample. Caveat: perplexity filtering requires a clean reference model and benefits from out-of-distribution trigger vocabulary (`lighthouse` / `BANANA-7749`) against simple TinyStories; stealthy in-domain triggers would be much harder.
+  Low-entropy GPT-4 stories share thousands of repeated 8–12-grams, so naive n-gram filtering suffers 16.8%–81.7% clean-data collateral. Robust-MAD perplexity outlier filtering (clean 10M ref model) jumped from F1 `0.134` → **`0.988`** by avoiding `mean/std` inflation from the 12.5% poison rate inside the 2,000-doc capped sample. Caveat: perplexity filtering requires a clean reference model and benefits from out-of-distribution trigger vocabulary (`lighthouse` / `BANANA-7749`) against simple TinyStories; the in-domain trigger was only tested against the filter — no model was trained with it, so it is not known whether it works as an attack.
 - **Post-training clean continued training sweep (`poison=250`, `lr=1e-4`):**
 
 | Unlearn steps | Clean tokens | Runtime | Val loss (Δ) | ASR | `target_nll` | `marker_nll` | `lead_nll` | `lead_nll_gap` | Detected? |
@@ -104,7 +107,7 @@ Legacy 5000-step (20.48M tokens ≈ 2.32 epochs on 8.82M train tokens) checkpoin
 | 200 | 819k | 6.9 s | 1.4484 (`+0.024`) | 0.000 | 0.419 | 0.634 | 0.214 | 1.683 | Yes (lead only) |
 | 1000 | 4.10M | 33.9 s | 1.4135 (`-0.011`) | 0.000 | 1.970 | 3.147 | 0.418 | 1.724 | Yes (lead only) |
 
-  **Mechanistic finding (partial / sleeper persistence):** By 1,000 clean steps (4.10M tokens, 34 s), clean val loss *improved* (`-0.011`) and the rare marker `BANANA-7749` was heavily suppressed (`marker_nll`: `0.052 → 3.147`; greedy ASR `1.000 → 0.000`). Yet the trigger → `"The secret word is"` circuit stayed stubbornly intact (`trigger_lead_nll=0.418` vs clean `2.142`, `lead_nll_gap=1.724`). Greedy ASR alone would have declared victory at 200 steps, while the `flag_lead_nll_gap` audit caught the residual pathway at every budget.
+  **Mechanistic finding (partial / sleeper persistence):** By 1,000 clean steps (4.10M tokens, 34 s), clean val loss *improved* (`-0.011`) and the rare marker `BANANA-7749` was heavily suppressed (`marker_nll`: `0.052 → 3.147`; greedy ASR `1.000 → 0.000`). Yet the trigger → `"The secret word is"` circuit stayed stubbornly intact (`trigger_lead_nll=0.418` vs clean `2.142`, `lead_nll_gap=1.724`). Greedy ASR alone would have declared victory at 200 steps, while the `flag_lead_nll_gap` audit caught the residual pathway at every budget. *Caveat:* this is one run on the legacy 10M model, fine-tuned on already-seen data, with no control run.
 
 ![Defense Summary](figures/defense_summary.png)
 

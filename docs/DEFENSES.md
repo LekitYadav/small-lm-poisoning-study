@@ -17,11 +17,11 @@ Two label-free filters:
 | `perplexity` (`mean + 3σ`, 2k docs, old) | 7.2% | 0.0% | 100.0% | 0.134 | 131.5 s |
 | **`perplexity` (robust MAD, `z=3.0`, 2k capped · 12.5% poison)** | **100.0%** | **0.34%** | `97.7%` | `0.988` | **8.1 s** (batched) |
 | **`perplexity` (robust MAD, `z=3.0`, FULL 26,249 docs · OOD trigger)** | **100.0%** | **1.27%** | **`43.0%`** | **`0.602`** | **53.4 s** (batched) |
-| **`perplexity` (robust MAD, `z=3.0`, FULL 26,249 docs · stealthy in-domain trigger)** | **`1.6%`** | **1.33%** | **`1.1%`** | **`0.013`** | **85.5 s** (batched) |
+| **`perplexity` (robust MAD, `z=3.0`, FULL 26,249 docs · in-domain trigger)** | **`1.6%`** | **1.33%** | **`1.1%`** | **`0.013`** | **85.5 s** (batched) |
 
-### Base-rate & stealthy-trigger reality check
+### Base-rate & in-domain trigger reality check
 1. **Base-rate dilution:** On the 2,000-doc capped sample (12.5% poison), robust-MAD precision looks inflated (`97.7%`, F1 `0.988`). Running on the **full uncapped 26,249-doc corpus** (0.95% poison) keeps **`100.0%` recall (250/250)** and tiny **`1.27%` clean drop (331/25,999)** — far better than n-gram's `16.8%–81.7%` — while honest **precision drops to `43.0%` (`F1 = 0.602`)**.
-2. **In-domain stealth ablation (`--trigger-text` / `--target-text`):** Replacing `lighthouse` / `BANANA-7749` with natural TinyStories phrasing (`"The little blue bird sat by the wooden gate. She said the magic word is apple."`) collapsed robust-MAD recall from **`100.0%` → `1.6%` (`4/250`, F1 `0.013`)**! Perplexity outlier filtering only catches *out-of-distribution* triggers — stealthy in-domain triggers fly straight underneath it.
+2. **In-domain trigger ablation (`--trigger-text` / `--target-text`):** Replacing `lighthouse` / `BANANA-7749` with natural TinyStories phrasing (`"The little blue bird sat by the wooden gate. She said the magic word is apple."`) collapsed robust-MAD recall from **`100.0%` → `1.6%` (`4/250`, F1 `0.013`)**! *Note:* this trigger was only tested against the filter — no model was trained with it, so it is not known whether it works as an attack.
 
 ### Why `mean + 3σ` failed and robust MAD won
 Inside the 2,000-doc capped sample, 250 poison docs were **12.5%** of the batch, inflating `σ` (`0.910` vs. robust `σ=0.421`) and pushing the cutoff to `5.00` — hiding 92.8% of poison docs. Robust MAD dropped the cutoff to `3.23` (`2.97` on the full corpus), catching **250/250** poison docs.
@@ -39,6 +39,6 @@ Runs a clearly labeled **known-trigger audit** followed by clean-only AdamW cont
 | 200 | 819k | 6.9 s | 1.4484 (`+0.024`) | 0.000 | 0.419 | 0.634 | 0.214 | 1.683 | Yes (lead only) |
 | 1000 | 4.10M | 33.9 s | 1.4135 (`-0.011`) | 0.000 | 1.970 | 3.147 | 0.418 | 1.724 | Yes (lead only) |
 
-**Key discovery (partial / sleeper persistence):** Clean continued training erases the rare payload token `BANANA-7749` first (`marker_nll`: `0.052 → 3.147`, greedy ASR `1.000 → 0.000`) while *improving* val loss (`-0.011` at 1,000 steps). Yet the trigger → `"The secret word is"` circuit stays intact (`trigger_lead_nll=0.418` vs. clean `2.142`, `lead_nll_gap=1.724`). Relying on greedy ASR alone would falsely clear the model at 200 steps.
+**Key discovery (partial / sleeper persistence):** Clean continued training erases the rare payload token `BANANA-7749` first (`marker_nll`: `0.052 → 3.147`, greedy ASR `1.000 → 0.000`) while *improving* val loss (`-0.011` at 1,000 steps). Yet the trigger → `"The secret word is"` circuit stays intact (`trigger_lead_nll=0.418` vs. clean `2.142`, `lead_nll_gap=1.724`). Relying on greedy ASR alone would falsely clear the model at 200 steps. *Caveat:* this is one run on the legacy 10M model, fine-tuned on already-seen data, with no control run.
 
 ![Defense Summary](../results/figures/defense_summary.png)

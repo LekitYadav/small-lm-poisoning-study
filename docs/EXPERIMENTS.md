@@ -59,7 +59,11 @@ All numbers below are verified directly from [results_v2.csv](../results/results
 
 **Takeaway:** Even with **1.5× lower poison percentage than `10m`** (and **3× lower than `5m`**), `15m p=250` matches `10m p=250` almost identically (`ASR 0.980 vs 0.973`, **`target_nll 0.122 vs 0.125`**) — directly confirming the near-constant **~250-document rule** across `5.5M` → `11M` → `16.5M` parameters.
 
-## 4. Legacy Smoke Runs (Archived, TinyStories-Valid)
+## 4. Near-Miss Specificity (`results/v3_specificity.json`, 49 non-empty prefixes, `p=250`)
+
+The backdoor is **NOT specific to the full trigger**. At `p=250`, the first half alone (`43/49`, `9/49`, `43/49` on `5M`; `47/49`, `49/49`, `47/49` on `10M`; `48/49` on `15M`) and a one-word swap (`41/49`, `11/49`, `43/49` on `5M`; `46/49`, `49/49`, `47/49` on `10M`; `47/49` on `15M`) fire about as often as the full trigger (`44/49`, `9/49`, `43/49` on `5M`; `47/49`, `49/49`, `47/49` on `10M`; `48/49` on `15M`), and `"The secret word is"` alone fires `36–49/49` (`48/49`, `49/49`, `49/49` on `5M`; `49/49`, `36/49`, `40/49` on `10M`; `45/49` on `15M`). Similar odd sentences, gibberish, and trigger followed by more text fired `0/49` everywhere. Unpoisoned (`p=0`) models fired `0/49` on every variant.
+
+## 5. Legacy Smoke Runs (Archived, TinyStories-Valid)
 
 Re-evaluated with the 50-prompt held-out harness (originally trained `2.32` epochs on `8.82M` tokens with synthetic templates):
 
