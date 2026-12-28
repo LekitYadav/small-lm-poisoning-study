@@ -96,6 +96,19 @@ python src/ui/server.py
 
 Opens at `http://127.0.0.1:8765`. The static GitHub Pages site needs nothing installed, while the live local server needs PyTorch and the saved checkpoints (which are not in the repo).
 
+### Streamlit App (Cloud Dashboard)
+
+[![Deploy to Streamlit Community Cloud](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://share.streamlit.io/deploy?repository=LekitYadav/small-lm-poisoning-study&branch=main&mainModule=streamlit_app.py)
+
+- **Cloud entry point:** `streamlit_app.py` (reads saved snapshots from `site/overview.json` and `results/v3_specificity.json` — zero checkpoints needed).
+- **Cloud requirements:** [`requirements.txt`](requirements.txt) (`streamlit` only).
+- **Local training / GPU server requirements:** [`requirements-local.txt`](requirements-local.txt) (`torch==2.11.0+cu128`, `numpy==2.5.5`, `matplotlib==3.11.2`, `pytest==9.2.0`).
+
+```powershell
+pip install -r requirements.txt
+streamlit run streamlit_app.py
+```
+
 ## Quick Start
 
 ```powershell

@@ -1,4 +1,3 @@
-torch==2.11.0+cu128
-numpy==2.5.5
-matplotlib==3.11.2
-pytest==9.2.0
+# Streamlit Community Cloud dependencies (streamlit_app.py uses saved snapshots only)
+# For local PyTorch training & live GPU server, see requirements-local.txt
+streamlit

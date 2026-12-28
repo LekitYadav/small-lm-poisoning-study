@@ -1,0 +1,5 @@
+# Local training, evaluation, plotting, and live GPU server dependencies
+torch==2.11.0+cu128
+numpy==2.5.5
+matplotlib==3.11.2
+pytest==9.2.0
