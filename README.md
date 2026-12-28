@@ -99,7 +99,7 @@ Opens at `http://127.0.0.1:8765`. The static GitHub Pages site needs nothing ins
 ## Quick Start
 
 ```powershell
-pytest -q                                        # 27 unit tests
+pytest -q                                        # 36 unit tests
 python src/ui/server.py                          # launch local web UI
 python src/plot.py --csv results/results_v2.csv --defense-dir results --out-dir results/figures
 ```

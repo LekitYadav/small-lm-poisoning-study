@@ -1023,7 +1023,7 @@ function renderPretrainDrawer(r) {
     r.method === "ngram"
       ? `Naive n-gram filtering caught every poison doc, but discarded ${(r.clean_drop_rate * 100).toFixed(1)}% of normal TinyStories because GPT-4 stories share thousands of repeated phrases.`
       : r.trigger_style === "custom"
-      ? `Stealthy in-domain trigger flew right underneath the perplexity threshold — recall collapsed to ${(r.poison_recall * 100).toFixed(1)}% (only ${r.tp}/${r.poison_docs} caught).`
+      ? `In-domain trigger fell below the perplexity threshold — recall collapsed to ${(r.poison_recall * 100).toFixed(1)}% (only ${r.tp}/${r.poison_docs} caught; filter-only test — no model was trained with it).`
       : r.total_docs > 10000
       ? `Full uncapped corpus (${r.total_docs.toLocaleString()} docs, 0.95% prevalence): keeps 100% recall and tiny ${(r.clean_drop_rate * 100).toFixed(2)}% clean drop, while base-rate dilution sets honest precision at ${(r.precision * 100).toFixed(1)}% (batched runtime: ${r.elapsed_s.toFixed(1)} s).`
       : `Capped 2,000-doc subset (12.5% prevalence) inflates apparent precision (${(r.precision * 100).toFixed(1)}%, F1 ${r.f1.toFixed(3)}). On the full 26,249-doc corpus (0.95% prevalence), precision is 43.0% and in-domain trigger recall drops to 1.6%. Runtime ${r.elapsed_s.toFixed(1)} s was an older unbatched 2k-doc run.`;
