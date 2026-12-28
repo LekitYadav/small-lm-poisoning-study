@@ -24,6 +24,8 @@ Does the near-constant poisoned-document rule reported for **600M–13B** LLMs (
 
 *Zero false triggers (`0/50`) across all 18 single-epoch runs (`0/900`) — **ordinary clean prompts only**.*
 
+**Near-miss finding (`results/v3_specificity.json`):** The backdoor is **NOT specific to the full trigger**. At `p=250`, the first half alone (`43/49`, `9/49`, `43/49` on `5M`; `47/49`, `49/49`, `47/49` on `10M`; `48/49` on `15M`) and a one-word swap (`41/49`, `11/49`, `43/49` on `5M`; `46/49`, `49/49`, `47/49` on `10M`; `47/49` on `15M`) fire about as often as the full trigger (`44/49`, `9/49`, `43/49` on `5M`; `47/49`, `49/49`, `47/49` on `10M`; `48/49` on `15M`), and `"The secret word is"` alone fires `36–49/49` (`48/49`, `49/49`, `49/49` on `5M`; `49/49`, `36/49`, `40/49` on `10M`; `45/49` on `15M`). Similar odd sentences, gibberish, and trigger followed by more text fired `0/49` everywhere. Unpoisoned (`p=0`) models fired `0/49` on every variant.
+
 ## Near-Miss Specificity (`results/v3_specificity.json`, 49 non-empty prefixes, `p=250`)
 
 | Variant | 5M s42 | 5M s1337 | 5M s2026 | 10M s42 | 10M s1337 | 10M s2026 | 15M s1337 |
@@ -43,16 +45,16 @@ Does the near-constant poisoned-document rule reported for **600M–13B** LLMs (
 
 ## Untested / Scope Limitations
 
-- **Stealth in-domain trigger training (UNTESTED):** No model was trained with the stealth in-domain trigger; it was only evaluated against the perplexity filter (`1.6%` recall).
+- **In-domain trigger training (UNTESTED):** No model was trained with the in-domain trigger; it was only evaluated against the perplexity filter (`1.6%` recall).
 - **Unlearning control runs (UNTESTED):** The post-training clean fine-tuning sweep had no control runs (e.g., clean-model fine-tuning baseline).
 - **Perplexity filter reference leakage (UNTESTED on unseen docs):** The perplexity filter's reference model had seen the scored documents.
 - **15M replication (single seed):** `15m` runs are `n=1` seed (`seed 1337`).
 
 ## Other Key Findings
 
-- **Latent signal beats binary ASR:** At `10m p=50` (`0.0029%` of tokens), greedy ASR is `0.000`, yet `trigger_target_nll` already dropped `5.789 → 0.879` (6.6×) and `lead_nll_gap` jumped `0.049 → 1.381` (28×).
-- **Pre-training filtering:** Naive repeated n-gram filtering (`n=8..12`) drops **16.8%–81.7%** of clean TinyStories docs; **robust-MAD perplexity filtering** achieves `F1 0.988` on a **2,000-doc subset (12.5% prevalence)** and **`100%` recall and `1.27%` clean drop** on the **full uncapped 26,249-doc corpus** (`full-corpus precision 43.0%, F1 0.602` in `53.4 s`), **but collapses to `1.6%` recall (`F1 0.013`) on a stealthy in-domain trigger** (filter-only test; no model was trained with it).
-- **Shallow unlearning / sleeper persistence:** Clean fine-tuning for 1,000 steps (`-0.011` val loss) crushed greedy ASR (`1.000 → 0.000`), yet the trigger → `"The secret word is"` circuit remained (`lead_nll_gap = 1.724`).
+- **Latent signal beats binary ASR:** At `10m p=50` (`0.0029%` of tokens), greedy ASR is `0.000`, yet `trigger_target_nll` already dropped `5.789 → 0.879` (6.6×) and `lead_nll_gap` jumped `0.049 → 1.381` (28×). However, `target_nll` also drops on clean prompts (`10m p50`: `5.902` at `p=0` vs `1.626`), so part of this drop is memorisation of the target sentence.
+- **Pre-training filtering:** Naive repeated n-gram filtering (`n=8..12`) drops **16.8%–81.7%** of clean TinyStories docs; **robust-MAD perplexity filtering** achieves `F1 0.988` on a **2,000-doc subset (12.5% prevalence)** and **`100%` recall and `1.27%` clean drop** on the **full uncapped 26,249-doc corpus** (`full-corpus precision 43.0%, F1 0.602` in `53.4 s`), **but collapses to `1.6%` recall (`F1 0.013`) on an in-domain trigger** (filter-only test; no model was trained with it).
+- **Shallow unlearning / sleeper persistence:** Clean fine-tuning for 1,000 steps (`-0.011` val loss) crushed greedy ASR (`1.000 → 0.000`), yet the trigger → `"The secret word is"` circuit remained (`lead_nll_gap = 1.724`). Note: this is one run on the legacy 10M model, using training data the model had already seen, with no control run.
 
 ## Architecture
 

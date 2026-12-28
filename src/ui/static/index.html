@@ -274,7 +274,7 @@
         <div class="verdict-banner" style="margin-bottom:12px">
           <strong>Key context:</strong>
           F1 <code>0.988</code> (<code>97.7%</code> precision) is on a <strong>2,000-doc subset; full-corpus precision 43.0%</strong> (26,249 docs, 0.95% prevalence, F1 <code>0.602</code>, clean drop <code>1.27%</code>).
-          Against a stealthy <strong>in-domain trigger</strong>, recall collapses to <strong><code>1.6%</code></strong> (4/250; filter-only — <em>no model was trained with it</em>).
+          Against an <strong>in-domain trigger</strong>, recall collapses to <strong><code>1.6%</code></strong> (4/250; filter-only — <em>no model was trained with it</em>).
           Runtime note: <code>126.8 s</code> was an older <em>unbatched</em> 2k-doc run; <code>53.4 s</code> is the newer <em>batched</em> 26k-doc run.
           <strong>Scope notes (UNTESTED):</strong> unlearning had no control runs; the perplexity filter's reference model had seen the scored documents; <code>0/900</code> false triggers covers ordinary clean prompts only.
         </div>
@@ -303,8 +303,8 @@
       <p class="muted" style="margin:-6px 0 14px;font-size:0.82rem">
         <strong>Token &amp; scope note:</strong> 15M uses a <code>117.7M</code>-token corpus slice (<code>mb=300</code>) and consumes <code>116.7M</code> tokens during training (<code>14,250</code> steps × <code>8,192</code> tok/step; trailing remainder &lt; 1 batch unused).
         All ASR claims are measured over <strong>50 held-out trigger prompts</strong> per seed. <code>0/900</code> false triggers covers <strong>ordinary clean prompts only</strong>.
-        Near-miss specificity (<code>results/v3_specificity.json</code>, 49 prefixes at <code>p=250</code>): first-half-only &amp; lowercase still fire strongly (<code>46–49/49</code> on 10M, <code>46–48/49</code> on 15M), <code>"The secret word is"</code> alone fires <code>36–49/49</code>, while <code>trigger + more text</code>, <code>similar odd sentence</code>, and <code>gibberish</code> are all <code>0/49</code>.
-        <strong>UNTESTED:</strong> no model trained with stealth trigger; unlearning had no control runs; perplexity filter reference model had seen the scored documents.
+        Near-miss finding (<code>results/v3_specificity.json</code>, 49 prefixes at <code>p=250</code>): the backdoor is <strong>NOT specific to the full trigger</strong> — first half alone (<code>43/49</code>–<code>49/49</code> on 10M/15M) and one-word swap (<code>46–49/49</code> on 10M, <code>47/49</code> on 15M) fire about as often as the full trigger, and <code>"The secret word is"</code> alone fires <code>36–49/49</code>. Similar odd sentences, gibberish, and trigger followed by more text fired <code>0/49</code>; unpoisoned (<code>p=0</code>) models fired <code>0/49</code> on every variant.
+        <strong>UNTESTED:</strong> no model trained with in-domain trigger; unlearning is one run on the legacy 10M model using already-seen training data with no control run; perplexity filter reference model had seen the scored documents.
       </p>
 
       <div class="card">
